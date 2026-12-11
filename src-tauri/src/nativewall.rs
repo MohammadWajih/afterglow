@@ -1,7 +1,7 @@
 // The wallpapers, drawn natively (the `native/` crate: wgpu or the CPU, no
 // webview) on Windows and macOS (native/src/wall.rs and wall_macos.rs: the
 // same API). The only way they're drawn since 0.2.0 (WS8-1): the web
-// wallpapers 0.1.x drew in webviews are in archive/web-wallpapers.
+// wallpapers 0.1.x drew in webviews are in git history (the tag v0.1.25).
 //
 // host.rs decides when (build_walls, sleep/wake, pause, the cursor) and calls
 // in here; this file only passes things on to the walls' own thread.

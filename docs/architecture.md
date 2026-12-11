@@ -17,7 +17,6 @@ src/
   wallpapers/    the catalog, palettes and clock styles Settings shows
 native/          the wallpapers, edge light and corners, drawn natively
   src/scenes/    one file per wallpaper (a Scene), its shaders beside it
-archive/         the 0.1.x web wallpapers, reference only (not built)
 ```
 
 ## From a message to a glow

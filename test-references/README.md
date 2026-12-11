@@ -56,7 +56,7 @@ It draws the same stills as every other wallpaper's defaults on the graphics car
 
 ## Picture tests
 
-`bun run test:pictures` draws every still in `manifest.json` with the native renderer, headless, at the same size and moment, and checks it against the reference: total light within 3% and the 32x18 grid difference under 5% (`sum |a - b| / sum max(a, b)`, as `archive/web-wallpapers/tools/references.js` compares). About 20 s with a recent graphics card. Failures get the reference, the native picture and their difference side by side (top: pixels, when the full-size PNGs are there; bottom: the 32x18 boxes, always) in `native/target/pictures/index.html`, with `results.json` next to it.
+`bun run test:pictures` draws every still in `manifest.json` with the native renderer, headless, at the same size and moment, and checks it against the reference: total light within 3% and the 32x18 grid difference under 5% (`sum |a - b| / sum max(a, b)`, as `tools/references.js at the tag v0.1.25` compares). About 20 s with a recent graphics card. Failures get the reference, the native picture and their difference side by side (top: pixels, when the full-size PNGs are there; bottom: the 32x18 boxes, always) in `native/target/pictures/index.html`, with `results.json` next to it.
 
 - `-- --full <dir>` (or `AFTERGLOW_REFS_FULL`): where `full/` is, for pixel differences. In a worktree, point it at the main checkout's `test-references/full`.
 - `-- --only <text>`: only the stills whose name has it.

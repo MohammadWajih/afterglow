@@ -15,7 +15,7 @@
 # Paths: gpu = native on the graphics card, cpu = native on the CPU (Rendering:
 # CPU; a wallpaper without a CPU version yet is not drawn and the "drawn"
 # column says so), web = an 0.1.x build's web wallpapers (since WS8-1 the app
-# has no web path: its web code is in archive/web-wallpapers).
+# has no web path: its web code is in git history, the tag v0.1.25).
 # Needs the real graphics card, so it runs on the owner's PC before each
 # milestone, not in CI. Takes about 50 s per wallpaper and path.
 #

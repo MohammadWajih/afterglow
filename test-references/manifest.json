@@ -1,5 +1,5 @@
 {
- "about": "Reference stills of the 0.1.24 web wallpapers (WS10-2). Made by archive/web-wallpapers/tools/references.html on the dev server. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row.",
+ "about": "Reference stills of the 0.1.24 web wallpapers (WS10-2). Made by tools/references.html at the tag v0.1.25 on the dev server. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row.",
  "captured": "2026-12-05T12:12:30.263Z",
  "commit": "ea58b82080a9abb288b9a7b86b6ad84ce2038caa",
  "clock": "Sat Dec 05 2026 10:08:00 GMT+0400 (Gulf Standard Time)",

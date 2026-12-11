@@ -1,7 +1,7 @@
 // WS6-2: the edge light's four looks, web (src/wallpapers/edgelight.js) next
 // to native (native/src/edge.rs), at the same scripted moments.
 //
-//   bun tools/edge-compare.js [out-dir]
+//   bun scripts/edge-compare.js [out-dir]
 //
 // The web side runs edgelight.js in headless Edge with its clock and frames
 // driven by hand (30 fps, the same timeline as edge::sample_still: three apps

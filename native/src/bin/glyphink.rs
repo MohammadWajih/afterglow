@@ -1,5 +1,5 @@
 //! Fits `assets/glyph-ink.txt` (see src/ink.rs) from Chrome's ink, measured by
-//! archive/web-wallpapers/tools/chrome-ink.js (which runs this when it's done):
+//! scripts/chrome-ink.js (which runs this when it's done):
 //!
 //!   cargo run --release --bin glyphink -- <chrome-ink.txt> <glyph-ink.txt>
 //!
@@ -89,7 +89,7 @@ fn main() {
         jobs.into_iter().map(|j| j.join().expect("a fit")).collect()
     });
     let head = format!(
-        "# Each character's ink against Chrome's (src/ink.rs): made by `bun archive/web-wallpapers/tools/chrome-ink.js`, do not edit by hand.\n\
+        "# Each character's ink against Chrome's (src/ink.rs): made by `bun scripts/chrome-ink.js`, do not edit by hand.\n\
          # <weight> <device px>, then for each character from code {FIRST} to {LAST} k,g or k,g,dx,k0,g0; the atlas holds min(1, g * coverage^k) of the glyph drawn dx/4 px right (k0, g0: not shifted).\n\
          # Fitted for the ink curve {:?}, to Chrome's ink x{CALIBRATE} (glyphink.rs CALIBRATE), from its table:\n{source}",
         *afterglow_native::gpu::INK

@@ -5,7 +5,7 @@
 // Chrome's ink differs glyph by glyph (it fits strokes to the pixel grid),
 // so native/src/ink.rs evens each glyph out against it.
 //
-//   bun tools/chrome-ink.js
+//   bun scripts/chrome-ink.js
 //
 // (Run it from PowerShell or cmd: from Git Bash, Edge prints nothing.)
 // Runs headless Edge (Chrome's engine, as the 0.1.24 references were made)
@@ -107,7 +107,7 @@ const run = spawnSync(edge, ["--headless=new", "--disable-gpu", `--user-data-dir
 const text = (run.stdout ?? "").match(/<pre id="out">([\s\S]*?)<\/pre>/)?.[1] ?? "";
 if (!text.startsWith("w ")) throw new Error("Edge gave no table: " + (text.slice(0, 200) || run.stderr?.slice(0, 400)));
 const head = [
-  "# Chrome's ink per character: made by tools/chrome-ink.js, do not edit by hand",
+  "# Chrome's ink per character: made by scripts/chrome-ink.js, do not edit by hand",
   `# ${new Date().toISOString().slice(0, 10)}, ${spawnSync(edge, ["--version"], { encoding: "utf8" }).stdout?.trim() || "Edge"}`,
   "# w <weight> <device px>, then <code point> <ink at levels 0..15> (pixels' min(1, red / grey), summed)",
 ];

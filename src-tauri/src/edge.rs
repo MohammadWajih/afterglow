@@ -26,6 +26,10 @@
 // its state changes. Resting on an app's light marks the app seen, as on
 // the wallpaper.
 //
+// The "mark all as seen" shortcut (shortcuts.rs) takes everything off the
+// edge at once without marking anything seen (`clear`): jobs as above, and
+// an app's light stays off (`hidden`) until that app has something new.
+//
 // Also the tray icon: it takes the waiting apps' colours in turn.
 //
 // One thread does it all, about once a second or when nudged (a lantern
@@ -148,6 +152,8 @@ pub struct Edges {
     named: Mutex<Vec<String>>,
     /// Jobs whose segment was dismissed on the edge, and in which state
     dismissed: Mutex<Vec<(String, &'static str)>>,
+    /// Apps whose light was cleared from the edge (`clear`) and have had nothing new since
+    hidden: Mutex<Vec<String>>,
     wake: (Mutex<bool>, Condvar),
     /// The native strips' thread, while any strip exists (Windows, macOS)
     #[cfg(any(windows, target_os = "macos"))]
@@ -179,6 +185,8 @@ pub fn nudge(app: &AppHandle) {
 
 /// Something new from an app: its light swells, also when it's already lit
 pub fn pop(app: &AppHandle, source: &str) {
+    // (something new: a light cleared from the edge is back)
+    app.state::<Edges>().hidden.lock().unwrap().retain(|s| s != source);
     if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) || (source.starts_with(crate::jobs::PREFIX) && !crate::jobs::tells(app).edge) {
         return;
     }
@@ -239,6 +247,26 @@ fn seen(app: &AppHandle, source: String) {
     nudge(app);
 }
 
+/// The "mark all as seen" shortcut: every light and segment leaves the edge,
+/// as if each had been rested on, but nothing is marked seen. Everything
+/// stays in the waiting list and on the wallpaper; a job is back on the edge
+/// when its state changes, an app when it has something new.
+pub fn clear(app: &AppHandle) {
+    let jobs = crate::jobs::edge_jobs(app);
+    let apps: Vec<String> = signals::lanterns(app).into_iter().map(|l| l.source).filter(|s| !s.starts_with(crate::jobs::PREFIX)).collect();
+    crate::alog!("afterglow: edge: cleared ({} job(s), {} app(s))", jobs.len(), apps.len());
+    let edges = app.state::<Edges>();
+    {
+        let mut dismissed = edges.dismissed.lock().unwrap();
+        for j in jobs {
+            dismissed.retain(|(s, _)| *s != j.source);
+            dismissed.push((j.source, j.kind));
+        }
+    }
+    *edges.hidden.lock().unwrap() = apps;
+    nudge(app);
+}
+
 fn tick(app: &AppHandle) {
     let edges = app.state::<Edges>();
     let (cfg, quiet_dnd) = {
@@ -253,6 +281,12 @@ fn tick(app: &AppHandle) {
     // apps are lights; jobs have segments of their own, and only when the
     // edge is how they tell you (Settings → jobs)
     waiting.retain(|l| cfg.shows(&l.source) && !l.source.starts_with(crate::jobs::PREFIX));
+    {
+        // lights cleared from the edge stay off; an app no longer waiting is forgotten
+        let mut hidden = edges.hidden.lock().unwrap();
+        hidden.retain(|s| waiting.iter().any(|l| l.source == *s));
+        waiting.retain(|l| !hidden.contains(&l.source));
+    }
     let job_lights = crate::jobs::tells(app).edge;
 
     let trying = edges.trying.lock().unwrap().is_some_and(|until| Instant::now() < until);

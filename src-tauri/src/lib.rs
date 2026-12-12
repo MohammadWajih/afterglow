@@ -11,6 +11,8 @@
 //   edge.rs      what's waiting as light at a screen edge, and the tray icon's colour
 //   awake.rs     keep the computer awake, by hand or while chosen apps run
 //   hover.rs     hover corners (rest in a corner: quiet, all seen, pause, ...) and quiet
+//   shortcuts.rs optional global shortcuts: pause the wallpaper, clear the edge and the pet
+//   winstate.rs  where the Settings window was last left
 //   calendar.rs  your meetings, for the calendar corner (Google, Outlook)
 //   nowplaying.rs  what's playing, for the corner card (cover, title, rest to pause)
 //   endpoint.rs  the local endpoint for signals (POST 127.0.0.1:47811/signal)
@@ -48,10 +50,12 @@ mod nowplaying;
 mod platform;
 mod previews;
 mod settings;
+mod shortcuts;
 mod syswall;
 mod signals;
 mod tray;
 mod updates;
+mod winstate;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -69,6 +73,8 @@ pub fn run() {
             None,
         ))
         .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(shortcuts::plugin())
+        .manage(shortcuts::Shortcuts::default())
         .manage(updates::Updates::default())
         .manage(host::Host::default())
         .manage(awake::Keeper::default())
@@ -150,6 +156,9 @@ pub fn run() {
             deskpet::set_deskpet,
             nowplaying::now_playing_toggle,
             settings::set_theme,
+            shortcuts::shortcuts_state,
+            shortcuts::set_shortcut,
+            shortcuts::shortcuts_listen,
             syswall::set_system_wallpaper,
             settings::set_oled,
             settings::set_echo,
@@ -182,6 +191,7 @@ pub fn run() {
             nowplaying::start(app.handle());
             calendar::start(app.handle());
             updates::start(app.handle());
+            shortcuts::start(app.handle());
             tray::repoint_autostart(app.handle());
             // the first start after installing: Settings opens on the setup
             if !tauri::Manager::state::<host::Host>(app).settings.lock().unwrap().setup_done {
@@ -200,6 +210,7 @@ pub fn run() {
             // Leave the normal desktop wallpaper behind when quitting
             tauri::RunEvent::Exit => {
                 crate::alog!("afterglow: exiting");
+                winstate::save(app);
                 host::stop(app)
             }
             _ => {}

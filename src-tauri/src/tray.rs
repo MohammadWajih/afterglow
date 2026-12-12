@@ -530,10 +530,19 @@ pub fn show_settings_on(app: &AppHandle, page: &str) {
         show_settings_soon(app, page);
         return;
     }
-    let theme = app.state::<Host>().settings.lock().unwrap().theme.clone();
+    let (theme, place) = {
+        let host = app.state::<Host>();
+        let s = host.settings.lock().unwrap();
+        (s.theme.clone(), s.window)
+    };
+    // where it was last left, when that screen is still there (winstate.rs);
+    // else its usual size, where the system puts it
+    let restore = crate::winstate::fits(&place, &crate::winstate::screens(app));
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("AfterGlow")
         .inner_size(1040.0, 760.0)
+        // (hidden until it has been put in its place)
+        .visible(!restore)
         .min_inner_size(640.0, 480.0)
         // one of settings.rs THEMES, so it needs no escaping; read by index.html
         .initialization_script(format!("window.__AFTERGLOW_THEME__ = \"{theme}\"; window.__AFTERGLOW_PAGE__ = \"{}\";", if page.chars().all(|c| c.is_ascii_lowercase()) { page } else { "" }))
@@ -541,11 +550,26 @@ pub fn show_settings_on(app: &AppHandle, page: &str) {
         .build();
     BUILDING.store(false, Ordering::SeqCst);
     match built {
-        // Windows: the taskbar button needs the big icon too
-        #[cfg(windows)]
-        Ok(window) => crate::platform::set_taskbar_icon(&window),
-        #[cfg(not(windows))]
-        Ok(_) => {}
+        Ok(window) => {
+            // Windows: the taskbar button needs the big icon too
+            #[cfg(windows)]
+            crate::platform::set_taskbar_icon(&window);
+            if restore {
+                crate::winstate::restore(&window, &place);
+            }
+            // remembered as it's moved and resized, written down when it closes
+            let app = app.clone();
+            window.on_window_event(move |event| match event {
+                tauri::WindowEvent::Moved(_) | tauri::WindowEvent::Resized(_) => crate::winstate::note(&app),
+                tauri::WindowEvent::CloseRequested { .. } => crate::winstate::save(&app),
+                tauri::WindowEvent::Destroyed => {
+                    crate::winstate::save(&app);
+                    // (closed while a shortcut's keys were being recorded)
+                    crate::shortcuts::listen(&app, false);
+                }
+                _ => {}
+            });
+        }
         Err(e) => crate::alog!("afterglow: could not open settings: {e}"),
     }
 }

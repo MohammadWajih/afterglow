@@ -571,6 +571,20 @@ pub fn name_of(app: &AppHandle, source: &str) -> Option<String> {
     app.state::<Jobs>().list.lock().unwrap().iter().find(|j| j.id == id).map(label)
 }
 
+/// The pet was sent back in (the "mark all as seen" shortcut): it doesn't
+/// step out again for what it has to tell now. A question isn't asked again
+/// and an end counts as told; a new question or a new end is news again.
+/// The jobs stay in the waiting list.
+pub fn hush(app: &AppHandle) {
+    for j in app.state::<Jobs>().list.lock().unwrap().iter_mut() {
+        match j.state {
+            State::Needs => j.asked = ASK_TIMES,
+            State::Done | State::Failed => j.told = true,
+            _ => {}
+        }
+    }
+}
+
 /// The cursor rested on its lantern
 pub fn seen(app: &AppHandle, source: &str) {
     let Some(id) = source.strip_prefix(PREFIX) else { return };

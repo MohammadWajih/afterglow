@@ -68,4 +68,6 @@ Any tool can report a job itself: [POST /job](signals.md).
 
 ## What has been tried
 
-The connectors were written from each agent's documentation and source (December 2026) and are tested here without the agents: the files they write, the events they read, the hook command through PowerShell and cmd, and the plugin against sample events. None has been run with its real agent yet.
+The connectors were written from each agent's documentation and source (December 2026) and are tested here without the agents: the files they write (connect then disconnect leaves each file byte for byte as it was), the events they read, the hook command through PowerShell and cmd, and the plugin against sample events.
+
+Run with the real agent so far: **opencode** (1.19.6, Windows, one of its free models): a job started, asked for a permission (needs you), went on and finished, and AfterGlow showed each. Codex CLI, Gemini CLI, Cursor's CLI and Aider were installed but need a sign-in or an API key before they run anything, so their connectors have not been run with the real agent yet.

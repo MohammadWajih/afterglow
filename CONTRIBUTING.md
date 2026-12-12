@@ -22,7 +22,7 @@ Working with a coding agent? The project's rules for it are in [AGENTS.md](AGENT
 
 ### Running the tests
 
-CI runs the first five on every push and pull request, without a graphics card. To keep it quick, its hover and reaction tests take a short list of wallpapers, one for each kind of renderer (`AFTERGLOW_SCENE` in `.github/workflows/tests.yml`); run on your own computer, the same commands test every wallpaper. So run `bun run test:logic` and `bun run test:reactions` yourself when you change a wallpaper or anything they share, and before a release.
+CI runs the first five on every pull request and every push to main (not for changes to docs and markdown alone), without a graphics card. To keep it quick, its hover and reaction tests take a short list of wallpapers, one for each kind of renderer (`AFTERGLOW_SCENE` in `.github/workflows/tests.yml`); run on your own computer, the same commands test every wallpaper. So run `bun run test:logic` and `bun run test:reactions` yourself when you change a wallpaper or anything they share, and before a release.
 
 | Command | What it checks |
 |---|---|

@@ -55,7 +55,9 @@ pub enum Msg {
     Reaction(Reaction),
     /// the cursor over the bare desktop: which monitor, CSS px (physical / scale) from its top-left; None = not over it.
     /// And whether Ctrl is held (for corners that need it).
-    Cursor(Option<(usize, f32, f32)>, bool),
+    /// Where the cursor is (monitor, x, y), Ctrl held, and whether it's on a
+    /// desktop icon (the hover corners don't hear it there)
+    Cursor(Option<(usize, f32, f32)>, bool, bool),
     /// something the web version's host page hears as an event: "clock", "hover",
     /// "nowplaying", "nowplaying-prefs", "oled", with the same JSON
     Event(String, serde_json::Value),
@@ -590,7 +592,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             loop {
                 match rx.try_recv() {
                     Ok(Msg::Reaction(r)) => apps.on(r, start.elapsed().as_secs_f64()),
-                    Ok(Msg::Cursor(c, held)) => (cursor, ctrl) = (c, held),
+                    Ok(Msg::Cursor(c, held, icon)) => (cursor, ctrl, overlay.on_icon) = (c, held, icon),
                     Ok(Msg::Event(name, value)) => overlay.event(&name, &value, start.elapsed().as_secs_f64()),
                     Ok(Msg::Paused(p)) => {
                         let now = start.elapsed().as_secs_f64();
@@ -825,7 +827,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         loop {
             match rx.try_recv() {
                 Ok(Msg::Reaction(r)) => apps.on(r, start.elapsed().as_secs_f64()),
-                Ok(Msg::Cursor(c, held)) => (cursor, ctrl) = (c, held),
+                Ok(Msg::Cursor(c, held, icon)) => (cursor, ctrl, overlay.on_icon) = (c, held, icon),
                 Ok(Msg::Event(name, value)) => overlay.event(&name, &value, start.elapsed().as_secs_f64()),
                 Ok(Msg::Paused(p)) => {
                     let now = start.elapsed().as_secs_f64();

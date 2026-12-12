@@ -187,6 +187,15 @@ fn native_at(points: bool, pos: (f64, f64), walls: &[Wall]) -> Option<(usize, f3
     walls.first()?.screens.iter().enumerate().find_map(|(i, s)| local_in(points, pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32)))
 }
 
+/// Is this spot of a monitor (CSS px, the monitor w x h) in one of its
+/// corners, where a hover corner could be? A little more than the corners'
+/// own zones (native/src/overlay/corners.rs: 110 wide, 90 at the top, 140
+/// at the bottom).
+fn near_corner(x: f64, y: f64, w: f64, h: f64) -> bool {
+    const REACH: f64 = 160.0;
+    (x < REACH || x >= w - REACH) && (y < REACH || y >= h - REACH)
+}
+
 fn current_screens(app: &AppHandle) -> Vec<Screen> {
     app.available_monitors()
         .unwrap_or_default()
@@ -366,7 +375,13 @@ fn cursor_loop(app: AppHandle) {
             // which monitor, and where on it (CSS px)
             let walls = app.state::<Host>().walls.lock().unwrap().clone();
             let at = if desktop { native_at(cfg!(target_os = "macos"), pos, &walls) } else { None };
-            crate::nativewall::cursor(at, ctrl);
+            // The icons are part of the desktop, so resting on one that sits
+            // in a corner used to run that corner. The corners don't hear
+            // the cursor while it's on an icon (asked only when the cursor
+            // has moved, over the desktop, near a corner: a look takes 2 ms).
+            let near = at.is_some_and(|(i, x, y)| walls.first().and_then(|w| w.screens.get(i)).is_some_and(|s| near_corner(x as f64, y as f64, s.w as f64 / s.scale, s.h as f64 / s.scale)));
+            let icon = near && platform::desktop_icon_at(pos.0, pos.1);
+            crate::nativewall::cursor(at, ctrl, icon);
         }
     }
 }
@@ -691,6 +706,20 @@ fn monitor_loop(app: AppHandle) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn icons_are_looked_for_only_in_the_corners() {
+        use super::near_corner;
+        let (w, h) = (2560.0, 1440.0);
+        // every hover corner zone is inside
+        for (x, y) in [(0.0, 0.0), (109.0, 89.0), (2451.0, 89.0), (109.0, 1301.0), (2559.0, 1439.0)] {
+            assert!(near_corner(x, y, w, h), "{x}, {y}");
+        }
+        // the middle, and the middle of each side, are not
+        for (x, y) in [(1280.0, 720.0), (1280.0, 10.0), (10.0, 720.0), (2550.0, 720.0), (1280.0, 1430.0)] {
+            assert!(!near_corner(x, y, w, h), "{x}, {y}");
+        }
+    }
+
     use super::local_in;
 
     #[test]

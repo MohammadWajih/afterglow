@@ -578,6 +578,9 @@ unsafe extern "C" {
     fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> bool;
     fn AXUIElementCreateApplication(pid: i32) -> AXUIElementRef;
     fn AXUIElementCopyAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: *mut CFTypeRef) -> i32;
+    fn AXUIElementCreateSystemWide() -> AXUIElementRef;
+    fn AXUIElementCopyElementAtPosition(application: AXUIElementRef, x: f32, y: f32, element: *mut AXUIElementRef) -> i32;
+    fn AXUIElementSetMessagingTimeout(element: AXUIElementRef, seconds: f32) -> i32;
     static kAXTrustedCheckOptionPrompt: CFStringRef;
 }
 
@@ -874,6 +877,34 @@ pub fn desktop_at(x: f64, y: f64) -> bool {
         }
         CFRelease(list);
         free
+    }
+}
+
+/// Is one of Finder's desktop icons under this point (points, the cursor's
+/// space)? Finder's desktop is one window under every other, so its icons
+/// count as the desktop (`desktop_at`). Asked through accessibility: on the
+/// desktop an icon is an image, the empty desktop a group or scroll area.
+/// False without the Accessibility permission (macOS tells us nothing
+/// then), so the corners behave as before.
+pub fn desktop_icon_at(x: f64, y: f64) -> bool {
+    if !accessibility_trusted(false) {
+        return false;
+    }
+    unsafe {
+        let system = AXUIElementCreateSystemWide();
+        if system.is_null() {
+            return false;
+        }
+        // a busy Finder must not hold up the cursor: give up after a quarter second
+        AXUIElementSetMessagingTimeout(system, 0.25);
+        let mut found: AXUIElementRef = std::ptr::null();
+        let ok = AXUIElementCopyElementAtPosition(system, x as f32, y as f32, &mut found) == 0 && !found.is_null();
+        let icon = ok && ax_string(found, "AXRole").as_deref() == Some("AXImage");
+        if !found.is_null() {
+            CFRelease(found);
+        }
+        CFRelease(system);
+        icon
     }
 }
 

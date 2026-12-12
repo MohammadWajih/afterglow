@@ -2601,3 +2601,35 @@ p.row-hint {
     margin-top: 30px;
   }
 }
+
+/* ---- general: shortcuts (shortcutspage.js) ---- */
+.keys-rows {
+  display: grid;
+  gap: 10px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+.keys-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 4px 10px;
+  align-items: center;
+}
+.keys-what .dim {
+  display: block;
+}
+.keys-field {
+  min-width: 190px;
+  color: var(--dim);
+}
+.keys-field.set {
+  color: var(--on);
+}
+.keys-field.recording {
+  color: var(--bright);
+}
+/* saved, but another app holds the keys right now */
+.keys-row.held-back .keys-field {
+  color: var(--dim);
+  text-decoration: line-through;
+}

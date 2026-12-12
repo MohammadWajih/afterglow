@@ -85,6 +85,18 @@ fn stage(app: &AppHandle, corner: &str) -> Option<(afterglow_native::petpop::Rec
     Some((afterglow_native::petpop::Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height, scale: scale as f32 }, hidden))
 }
 
+/// The pet goes back in now, if it's out (the "mark all as seen" shortcut)
+#[cfg(not(windows))]
+pub fn go_in(_app: &AppHandle) {}
+
+#[cfg(windows)]
+pub fn go_in(app: &AppHandle) {
+    let was_out = app.state::<Pops>().out.lock().unwrap().take().is_some();
+    if was_out {
+        hide(app);
+    }
+}
+
 /// Each second (from jobs.rs): the pet goes back in once its news is seen,
 /// and steps out when there is some
 #[cfg(not(windows))]

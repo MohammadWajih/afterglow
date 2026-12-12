@@ -565,6 +565,21 @@
           </div>
 
           <div class="col">
+          <h3 class="sub">shortcuts</h3>
+          <p class="dim hint" id="shortcuts-hint">Optional keys that work whatever app is in front. Off until you record them: click a field, then press the keys. Using one shows nothing but the change itself.</p>
+          <div class="keys-rows" id="shortcuts" aria-describedby="shortcuts-hint">
+            <div class="keys-row" data-shortcut="pause">
+              <span class="keys-what">pause wallpaper <span class="dim">freezes it, or runs it again</span></span>
+              <button type="button" class="keys-field" aria-label="pause wallpaper: record its keys"></button>
+              <button type="button" class="keys-clear ghost" aria-label="pause wallpaper: clear its keys" hidden>clear</button>
+            </div>
+            <div class="keys-row" data-shortcut="seen">
+              <span class="keys-what">mark all as seen <span class="dim">clears the edge and the desk pet; the waiting list keeps everything</span></span>
+              <button type="button" class="keys-field" aria-label="mark all as seen: record its keys"></button>
+              <button type="button" class="keys-clear ghost" aria-label="mark all as seen: clear its keys" hidden>clear</button>
+            </div>
+          </div>
+          <p class="hint" id="shortcuts-note" role="status"></p>
           <h3 class="sub">about</h3>
           <p class="hint"><span id="about-version">AfterGlow</span>. ASCII live wallpapers that react to your apps. MIT licensed.</p>
           <p class="dim hint"><a href="https://github.com/wajenaqv/afterglow" target="_blank" rel="noreferrer">github.com/wajenaqv/afterglow</a></p>

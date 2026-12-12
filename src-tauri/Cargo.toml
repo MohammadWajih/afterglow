@@ -30,6 +30,7 @@ rand = "0.8"
 serde = { version = "1", features = ["derive"] }
 # preserve_order: Claude Code's settings keep their order (claude.rs)
 serde_json = { version = "1", features = ["preserve_order"] }
+tauri-plugin-global-shortcut = "2"
 
 # Windows: Win32 calls for putting windows behind the desktop icons and for
 # the pause rules (fullscreen apps, battery)

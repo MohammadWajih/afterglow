@@ -105,6 +105,10 @@ pub struct Settings {
     /// The system's own wallpaper while AfterGlow runs: "still" (of the wallpaper
     /// showing), "black" or "mine" (syswall.rs)
     pub system_wallpaper: String,
+    /// Optional global shortcuts, none until recorded (shortcuts.rs)
+    pub shortcuts: crate::shortcuts::Prefs,
+    /// Where the Settings window was last left (winstate.rs)
+    pub window: crate::winstate::Place,
 }
 
 /// The frame rates on offer (Settings → performance)
@@ -165,6 +169,8 @@ impl Default for Settings {
             check_updates: true,
             theme: "dark".into(),
             system_wallpaper: "still".into(),
+            shortcuts: Default::default(),
+            window: Default::default(),
         }
     }
 }
@@ -237,6 +243,7 @@ fn tidy(mut s: Settings) -> Settings {
     s.jobs = s.jobs.tidy();
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
     s.deskpet = s.deskpet.clone().tidy();
+    s.shortcuts = s.shortcuts.clone().tidy();
     crate::deskpet::keep_clear(&mut s);
     crate::hover::pet_left(&mut s); // (no corner was free for it)
     if !is_known(&s.wallpaper) {

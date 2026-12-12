@@ -15,6 +15,7 @@
 //   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
 //   host.rs       power_state, set_paused (powerpage.js)
 //   tray.rs       set_pausing, autostart_state, set_autostart
+//   shortcuts.rs  shortcuts_state, set_shortcut, shortcuts_listen (shortcutspage.js)
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
 //                 account_sign_in, account_sign_out
 // Opened in a plain browser (bun run dev, localhost:5173), a stand-in keeps
@@ -34,6 +35,7 @@ import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startPet } from "./petpage.js";
+import { startShortcuts } from "./shortcutspage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
 import "./wallpage.css";
@@ -215,7 +217,21 @@ function standIn(cmd, a) {
     case "try_job":
     case "forget_job":
     case "try_petpop":
+    case "shortcuts_listen":
       return null;
+    case "shortcuts_state": {
+      const k = s.shortcuts ?? {};
+      return { pause: { keys: k.pause ?? "", active: !!k.pause }, seen: { keys: k.seen ?? "", active: !!k.seen }, mac: /Mac/.test(navigator.userAgent) };
+    }
+    case "set_shortcut": {
+      // shortcuts.rs: Ctrl+Alt+T stands in for keys another app holds
+      const other = a.which === "pause" ? "seen" : "pause";
+      if (a.keys && a.keys === s.shortcuts?.[other]) throw "same";
+      if (a.keys === "Ctrl+Alt+KeyT") throw "taken";
+      s.shortcuts = { ...(s.shortcuts ?? {}), [a.which]: a.keys };
+      save();
+      return standIn("shortcuts_state", {});
+    }
     case "connect_agent":
       s.agents = { ...s.agents, [a.agent]: a.on };
       return save();
@@ -697,6 +713,7 @@ const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
 const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
+startShortcuts({ invoke }); // shortcutspage.js
 cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,

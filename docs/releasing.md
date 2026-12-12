@@ -5,7 +5,7 @@ No paid licences: Windows is unsigned, macOS is self-signed (or ad hoc) and not 
 ## Each release
 
 1. Bump `version` in `package.json`, `src-tauri/Cargo.toml` and `src-tauri/tauri.conf.json` (the same number in all three; `src-tauri/Cargo.lock` follows), and rewrite "What's new" at the top of `.github/release-notes.md`.
-2. Run `bun run test:logic` and `bun run test:reactions` on your own computer: they test every wallpaper, CI only a short list. Then commit and push it to its branch, and wait for the tests workflow (`.github/workflows/tests.yml`) to pass on that commit. Then tag and push:
+2. Run `bun run test:logic` and `bun run test:reactions` on your own computer: they test every wallpaper, CI only a short list. Then commit and push it to main (the tests run on every push to main; a branch gets them through its pull request, or Actions → tests → Run workflow), and wait for the tests workflow (`.github/workflows/tests.yml`) to pass on that commit. Then tag and push:
    ```sh
    git tag v0.1.0
    git push origin v0.1.0

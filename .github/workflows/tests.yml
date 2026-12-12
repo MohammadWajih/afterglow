@@ -1,6 +1,11 @@
 name: tests
 
-# The tests CI can run without a graphics card, on every push:
+# The tests CI can run without a graphics card, on every push to main and on
+# every pull request that changes app code (not docs, the download page or
+# markdown: paths-ignore below). Pushes to main always run them, whatever
+# changed, because release.yml only releases a commit these tests passed on.
+# For a commit on another branch with no pull request: Actions -> tests ->
+# Run workflow, on that branch.
 # Windows draws on its software adapter (WARP) and on the native CPU renderer;
 # the Mac runs the unit tests and the hover test (which skips itself when the
 # runner has no Metal device). The app's own unit tests run in build.yml.
@@ -18,8 +23,18 @@ env:
 
 on:
   push:
-    branches: ['**']
+    branches: [main]
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - 'site/**'
+      - 'scripts/site.js'
+      - 'assets/site/**'
+      - 'assets/readme/**'
+      - 'LICENSE'
+      - '.github/workflows/site.yml'
+      - '.github/workflows/winget.yml'
   workflow_dispatch:
 
 concurrency:

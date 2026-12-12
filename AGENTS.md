@@ -34,7 +34,7 @@ Run what your change touches ([the full list](CONTRIBUTING.md#running-the-tests)
 - `bun run test:pictures` and `bun run test:reactions` for anything that draws
 - `bun run test:settings` for anything in the Settings window (`index.html`, `src/`)
 
-CI runs these on every push without a graphics card (Windows' software adapter and the CPU renderer), but its hover and reaction tests take only a short list of wallpapers: every wallpaper is tested only when you run them here. Say what you could not check (a real cursor behind the icons, a Mac, a second monitor) instead of claiming it.
+CI runs these on every pull request and every push to main without a graphics card (Windows' software adapter and the CPU renderer), but its hover and reaction tests take only a short list of wallpapers: every wallpaper is tested only when you run them here. Say what you could not check (a real cursor behind the icons, a Mac, a second monitor) instead of claiming it.
 
 ## Rules
 

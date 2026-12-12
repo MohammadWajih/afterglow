@@ -8,8 +8,8 @@ name: release
 # plus what in-app updates use: the Mac app as .app.tar.gz, a .sig for each
 # system, and latest.json (signed with the TAURI_SIGNING_PRIVATE_KEY secret).
 # Only once the tests workflow (tests.yml) has passed on the tagged commit:
-# push that commit to a branch first, then tag it (the tested job waits for a
-# run still going). Review the draft and press Publish. install.sh (the macOS one-liner) always
+# it runs on every push to main, so tag a commit on main (the tested job waits
+# for a run still going). Review the draft and press Publish. install.sh (the macOS one-liner) always
 # fetches the latest PUBLISHED release, so nothing reaches users before that.
 # Steps and the optional macOS certificate: docs/releasing.md.
 
@@ -29,8 +29,8 @@ permissions:
 
 jobs:
   # Nothing is released from a commit the tests haven't passed on (WS9-1):
-  # tests.yml runs on every branch push, so the tagged commit has a run once
-  # its branch was pushed. Still running: wait for it. None, or it failed:
+  # tests.yml runs on every push to main, so a tagged commit on main has a
+  # run. Still running: wait for it. None, or it failed:
   # stop here, before anything is built.
   tested:
     runs-on: ubuntu-latest
@@ -57,7 +57,7 @@ jobs:
             echo "The tests failed on $sha (run $running). Fix them, then tag a commit they pass on." >&2
             exit 1
           fi
-          echo "No passing tests run on $sha. Push the commit to a branch first (tests.yml runs on every push)" >&2
+          echo "No passing tests run on $sha. Push the commit to main first (tests.yml runs on every push to main)" >&2
           echo "and tag it once they pass, or re-run them: Actions -> tests -> the run for this commit -> Re-run." >&2
           exit 1
 

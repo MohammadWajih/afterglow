@@ -22,7 +22,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::agents::{self, Heard};
 use crate::claude::Status;
@@ -62,8 +62,9 @@ fn dir() -> Option<PathBuf> {
     agents::env_dir("CODEX_HOME").or_else(|| Some(agents::home()?.join(".codex")))
 }
 
-fn with(settings: Value) -> Result<Value, String> {
-    let groups = EVENTS
+/// Our hooks: one group for each event
+fn hooks() -> agents::Hooks<'static> {
+    let add = EVENTS
         .iter()
         .map(|event| {
             let mut handler = json!({ "type": "command", "command": agents::hook_command("codex"), "timeout": 3, "async": true });
@@ -74,11 +75,7 @@ fn with(settings: Value) -> Result<Value, String> {
             (*event, json!({ "hooks": [handler] }))
         })
         .collect();
-    agents::grouped_with(settings, &agents::mark("codex"), groups)
-}
-
-fn without(settings: Value) -> Value {
-    agents::grouped_without(settings, &agents::mark("codex"))
+    agents::Hooks { mark: agents::mark("codex"), shape: agents::Shape::Grouped, add, version: false, keeps_file: false }
 }
 
 pub fn status() -> Status {
@@ -91,8 +88,8 @@ pub fn connect(on: bool) -> Result<(), String> {
 }
 
 fn connect_in(dir: &std::path::Path, on: bool) -> Result<(), String> {
-    // (a hooks file with nothing left in it is taken away again)
-    agents::change_json(&dir.join("hooks.json"), &|v| if on { with(v) } else { Ok(without(v)) }, &|v| v.as_object().is_some_and(|o| o.is_empty()))
+    // (a hooks file that connecting made is taken away again)
+    agents::connect_hooks(&dir.join("hooks.json"), on, &hooks())
 }
 
 #[cfg(test)]
@@ -140,6 +137,13 @@ mod tests {
         fs::write(&file, "{ oops").unwrap();
         assert!(connect_in(&dir, true).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ oops");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn connect_then_disconnect_is_byte_identical() {
+        let dir = agents::tests::scratch("codex-round");
+        agents::tests::round_trips(&dir.join("hooks.json"), agents::tests::JSON_SAMPLES, &|on| connect_in(&dir, on).unwrap());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

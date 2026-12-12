@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::agents::{self, Heard};
 use crate::claude::Status;
@@ -62,22 +62,12 @@ fn dir() -> Option<PathBuf> {
     Some(agents::home()?.join(".cursor"))
 }
 
-fn with(settings: Value) -> Result<Value, String> {
-    let mut settings = settings;
+/// Our hooks: one handler for each event
+fn hooks() -> agents::Hooks<'static> {
+    let handler = json!({ "command": agents::hook_command("cursor"), "timeout": 3 });
+    let add = EVENTS.iter().map(|event| (*event, handler.clone())).collect();
     // (a new file says which version of the format it is)
-    if let Some(o) = settings.as_object_mut() {
-        o.entry("version").or_insert(json!(1));
-    }
-    agents::flat_with(settings, &agents::mark("cursor"), EVENTS, json!({ "command": agents::hook_command("cursor"), "timeout": 3 }))
-}
-
-fn without(settings: Value) -> Value {
-    agents::flat_without(settings, &agents::mark("cursor"))
-}
-
-/// Nothing but the version and an empty list of hooks
-fn nothing(settings: &Value) -> bool {
-    settings.as_object().is_some_and(|o| o.iter().all(|(k, v)| k == "version" || (k == "hooks" && v.as_object().is_some_and(|h| h.is_empty()))))
+    agents::Hooks { mark: agents::mark("cursor"), shape: agents::Shape::Flat, add, version: true, keeps_file: false }
 }
 
 pub fn status() -> Status {
@@ -90,7 +80,9 @@ pub fn connect(on: bool) -> Result<(), String> {
 }
 
 fn connect_in(dir: &std::path::Path, on: bool) -> Result<(), String> {
-    agents::change_json(&dir.join("hooks.json"), &|v| if on { with(v) } else { Ok(without(v)) }, &nothing)
+    // (a hooks file that connecting made is taken away again; one that was
+    // there stays, even when all it says is its version)
+    agents::connect_hooks(&dir.join("hooks.json"), on, &hooks())
 }
 
 #[cfg(test)]
@@ -136,6 +128,22 @@ mod tests {
         assert_eq!(agents::read_json(&file).unwrap()["hooks"]["stop"].as_array().unwrap().len(), 2);
         connect_in(&dir, false).unwrap();
         assert_eq!(agents::read_json(&file).unwrap().to_string(), theirs.to_string());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn connect_then_disconnect_is_byte_identical() {
+        let dir = agents::tests::scratch("cursor-round");
+        let file = dir.join("hooks.json");
+        agents::tests::round_trips(&file, agents::tests::JSON_SAMPLES, &|on| connect_in(&dir, on).unwrap());
+        // a file with no hooks in it was there before us: it stays, and its
+        // copy is the file from before connecting
+        let empty = "{\n  \"version\": 1,\n  \"hooks\": {}\n}\n";
+        fs::write(&file, empty).unwrap();
+        connect_in(&dir, true).unwrap();
+        connect_in(&dir, false).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), empty);
+        assert_eq!(fs::read_to_string(agents::copy_of(&file)).unwrap(), empty);
         fs::remove_dir_all(&dir).unwrap();
     }
 }

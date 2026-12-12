@@ -154,17 +154,19 @@ pub fn connect(on: bool) -> Result<(), String> {
 }
 
 fn connect_in(file: &std::path::Path, on: bool) -> Result<(), String> {
-    let before = match fs::read_to_string(file) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(e) => return Err(e.to_string()),
-    };
-    let after = if on { with(&before)? } else { without(&before) };
-    if after == before {
-        return Ok(());
-    }
-    // (a file with nothing left in it is taken away again)
-    agents::swap_in(file, if after.trim().is_empty() { None } else { Some(&after) })
+    agents::change_file(
+        file,
+        on,
+        &agents::Edit {
+            with: &with,
+            without: &without,
+            connected: &connected,
+            // (our lines start on a new line: one may have been added at the end)
+            same: &|a, b| a.trim_end() == b.trim_end(),
+            // (a file that connecting made is taken away again)
+            nothing: &|text| text.trim().is_empty(),
+        },
+    )
 }
 
 #[cfg(test)]
@@ -228,7 +230,24 @@ mod tests {
         connect_in(&file, true).unwrap();
         connect_in(&file, false).unwrap();
         assert_eq!(fs::read_to_string(&file).unwrap(), "model: sonnet\n");
-        assert_eq!(fs::read_to_string(dir.join(".aider.conf.yml.before-afterglow")).unwrap().lines().count(), 4);
+        // the copy is the file from before connecting
+        assert_eq!(fs::read_to_string(agents::copy_of(&file)).unwrap(), "model: sonnet\n");
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn connect_then_disconnect_is_byte_identical() {
+        let dir = agents::tests::scratch("aider-round");
+        let file = dir.join(FILE);
+        let samples = ["# mine\nmodel: sonnet\ndark-mode: true\n", "model: sonnet\r\ndark-mode: true", "model: sonnet\n\n\n", "\u{feff}model: sonnet\n", "# only a comment"];
+        agents::tests::round_trips(&file, &samples, &|on| connect_in(&file, on).unwrap());
+        // something else changed while connected: only our lines go
+        fs::write(&file, "model: sonnet\n").unwrap();
+        connect_in(&file, true).unwrap();
+        let on = fs::read_to_string(&file).unwrap();
+        fs::write(&file, format!("{on}dark-mode: true\n")).unwrap();
+        connect_in(&file, false).unwrap();
+        assert_eq!(fs::read_to_string(&file).unwrap(), "model: sonnet\ndark-mode: true\n");
         fs::remove_dir_all(&dir).unwrap();
     }
 

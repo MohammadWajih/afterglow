@@ -21,7 +21,7 @@ use std::io::Read;
 use std::path::PathBuf;
 
 use serde::Deserialize;
-use serde_json::{Value, json};
+use serde_json::json;
 
 use crate::agents::{self, Heard};
 use crate::claude::Status;
@@ -61,14 +61,13 @@ fn dir() -> Option<PathBuf> {
     Some(agents::env_dir("GEMINI_CLI_HOME").or_else(agents::home)?.join(".gemini"))
 }
 
-fn with(settings: Value) -> Result<Value, String> {
+/// Our hooks: one group for each event
+fn hooks() -> agents::Hooks<'static> {
     // (its timeout is in milliseconds)
     let handler = json!({ "name": "afterglow", "type": "command", "command": agents::hook_command("gemini"), "timeout": 3000 });
-    agents::grouped_with(settings, &agents::mark("gemini"), EVENTS.iter().map(|event| (*event, json!({ "hooks": [handler.clone()] }))).collect())
-}
-
-fn without(settings: Value) -> Value {
-    agents::grouped_without(settings, &agents::mark("gemini"))
+    let add = EVENTS.iter().map(|event| (*event, json!({ "hooks": [handler.clone()] }))).collect();
+    // (its settings file is never taken away, even empty)
+    agents::Hooks { mark: agents::mark("gemini"), shape: agents::Shape::Grouped, add, version: false, keeps_file: true }
 }
 
 pub fn status() -> Status {
@@ -81,8 +80,7 @@ pub fn connect(on: bool) -> Result<(), String> {
 }
 
 fn connect_in(dir: &std::path::Path, on: bool) -> Result<(), String> {
-    // (its settings file is never taken away, even empty)
-    agents::change_json(&dir.join("settings.json"), &|v| if on { with(v) } else { Ok(without(v)) }, &|_| false)
+    agents::connect_hooks(&dir.join("settings.json"), on, &hooks())
 }
 
 #[cfg(test)]
@@ -122,6 +120,18 @@ mod tests {
         connect_in(&dir, true).unwrap();
         connect_in(&dir, false).unwrap();
         assert_eq!(agents::read_json(&file).unwrap(), json!({}));
+        // and one that wasn't there is made, and stays
+        fs::remove_file(&file).unwrap();
+        connect_in(&dir, true).unwrap();
+        connect_in(&dir, false).unwrap();
+        assert_eq!(agents::read_json(&file).unwrap(), json!({}));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn connect_then_disconnect_is_byte_identical() {
+        let dir = agents::tests::scratch("gemini-round");
+        agents::tests::round_trips(&dir.join("settings.json"), agents::tests::JSON_SAMPLES, &|on| connect_in(&dir, on).unwrap());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

@@ -123,6 +123,28 @@ mod tests {
     }
 
     #[test]
+    fn connect_then_disconnect_is_byte_identical() {
+        let dir = agents::tests::scratch("opencode-round");
+        // opencode's own settings, and a plugin of the user's
+        let theirs = [("opencode.json", "{\r\n\t\"$schema\": \"https://opencode.ai/config.json\"\r\n}"), ("plugins/mine.js", "export default async () => ({})\n")];
+        fs::create_dir_all(dir.join("plugins")).unwrap();
+        for (name, text) in theirs {
+            fs::write(dir.join(name), text).unwrap();
+        }
+        connect_in(&dir, true).unwrap();
+        assert!(is_ours(&dir.join("plugins").join(FILE)));
+        connect_in(&dir, true).unwrap();
+        connect_in(&dir, false).unwrap();
+        for (name, text) in theirs {
+            assert_eq!(fs::read(dir.join(name)).unwrap(), text.as_bytes(), "{name}");
+        }
+        // and nothing of ours is left
+        let left: Vec<_> = fs::read_dir(dir.join("plugins")).unwrap().map(|f| f.unwrap().file_name()).collect();
+        assert_eq!(left, ["mine.js"]);
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_plugin_comes_and_goes_and_another_file_is_left_alone() {
         let dir = agents::tests::scratch("opencode");
         let file = dir.join("plugins").join(FILE);

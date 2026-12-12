@@ -1,5 +1,7 @@
 // The tray (Windows) / menu bar (macOS) icon and its menu:
 //   0.1.2 is ready: restart to update   (only while an update waits, updates.rs)
+//   ★ favourites       the starred wallpapers (Settings → wallpaper), one
+//                      click each; not there when nothing is starred
 //   Wallpaper ▸        every wallpaper (one ticked), and Rotate wallpapers
 //   Try a signal ▸     the simulator (development builds only)
 //   Pause ▸            pause now (stop every wallpaper, no CPU, until unticked),
@@ -35,6 +37,8 @@ const TRAY_ID: &str = "afterglow";
 #[derive(Default)]
 pub struct TrayItems {
     walls: Mutex<Vec<(String, CheckMenuItem<Wry>)>>,
+    /// The starred wallpapers' lines above Wallpaper ▸ (show_favourites)
+    favourites: Mutex<Option<Favourites>>,
     awake: Mutex<Vec<(&'static str, CheckMenuItem<Wry>)>>,
     rotate: Mutex<Option<CheckMenuItem<Wry>>>,
     /// Pause ▸, by menu id
@@ -42,6 +46,16 @@ pub struct TrayItems {
     awake_line: Mutex<Option<AwakeLine>>,
     /// The greyed line on top: what AfterGlow is doing (status_text)
     status: Mutex<Option<MenuItem<Wry>>>,
+}
+
+/// The starred wallpapers in the menu itself: one line each and a separator
+/// under them, put in before Wallpaper ▸ and made again when the list changes.
+struct Favourites {
+    menu: Menu<Wry>,
+    /// The line they go in before
+    before: Submenu<Wry>,
+    lines: Vec<(String, CheckMenuItem<Wry>)>,
+    separator: Option<PredefinedMenuItem<Wry>>,
 }
 
 /// The line on top of Keep awake ▸, only there while there's something to say
@@ -186,6 +200,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     crate::updates::set_menu(app, menu.clone());
     app.manage(TrayItems {
         walls: Mutex::new(walls),
+        favourites: Mutex::new(Some(Favourites { menu: menu.clone(), before: wallpaper_menu.clone(), lines: Vec::new(), separator: None })),
         awake: Mutex::new(awake),
         rotate: Mutex::new(Some(rotate.clone())),
         pause: Mutex::new(vec![("pause", pause.clone()), ("pause-covered", covered.clone()), ("pause-fullscreen", fullscreen.clone()), ("pause-battery", battery.clone())]),
@@ -218,8 +233,8 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     }
     tray.on_menu_event(move |app, event| {
         let id = event.id.as_ref();
-        // Wallpaper ▸ <one>: switch, keeping that wallpaper's saved options
-        if let Some(wall) = id.strip_prefix("wall:") {
+        // Wallpaper ▸ <one> or a favourite: switch, keeping that wallpaper's saved options
+        if let Some(wall) = id.strip_prefix("wall:").or_else(|| id.strip_prefix("fav:")) {
             if let Err(e) = settings::choose(app, wall, None) {
                 crate::alog!("afterglow: {e}");
             }
@@ -323,6 +338,36 @@ pub fn set_colour(app: &AppHandle, colour: Option<[u8; 3]>) {
     });
 }
 
+/// The starred wallpapers as lines of the menu, the showing one ticked. The
+/// lines are only made again when the list itself changed.
+fn show_favourites(app: &AppHandle, f: &mut Favourites, s: &Settings) -> tauri::Result<()> {
+    let want: Vec<(&str, &str)> = s.favourites.iter().filter_map(|id| WALLPAPERS.iter().find(|(w, _)| w == id).copied()).collect();
+    if !want.iter().map(|(id, _)| *id).eq(f.lines.iter().map(|(id, _)| id.as_str())) {
+        for (_, line) in f.lines.drain(..) {
+            f.menu.remove(&line)?;
+        }
+        if let Some(separator) = f.separator.take() {
+            f.menu.remove(&separator)?;
+        }
+        // where Wallpaper ▸ is now (an update's line may sit above it)
+        let at = f.menu.items()?.iter().position(|item| item.id() == f.before.id()).unwrap_or(0);
+        for (i, (id, name)) in want.iter().enumerate() {
+            let line = CheckMenuItem::with_id(app, format!("fav:{id}"), format!("★ {name}"), true, false, None::<&str>)?;
+            f.menu.insert(&line, at + i)?;
+            f.lines.push((id.to_string(), line));
+        }
+        if !want.is_empty() {
+            let separator = PredefinedMenuItem::separator(app)?;
+            f.menu.insert(&separator, at + want.len())?;
+            f.separator = Some(separator);
+        }
+    }
+    for (id, line) in &f.lines {
+        line.set_checked(*id == s.wallpaper)?;
+    }
+    Ok(())
+}
+
 /// Bring the menu and the tooltip in step with what's set. Always on the main
 /// thread: menu changes from another thread wait for it, so two threads here
 /// at once could wait for each other.
@@ -339,6 +384,11 @@ fn sync_here(app: &AppHandle) {
         }
         if let Some(item) = items.rotate.lock().unwrap().as_ref() {
             let _ = item.set_checked(s.rotate.on);
+        }
+        if let Some(f) = items.favourites.lock().unwrap().as_mut() {
+            if let Err(e) = show_favourites(app, f, &s) {
+                crate::alog!("afterglow: the tray's favourites: {e}");
+            }
         }
         let choice = app.state::<crate::awake::Keeper>().choice();
         for (id, item) in items.awake.lock().unwrap().iter() {

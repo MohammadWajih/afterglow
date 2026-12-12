@@ -110,7 +110,7 @@ Each wallpaper reacts in its own way. Every app starts switched off; you choose 
 
 ### Jobs
 
-A build, a render, a coding agent: it lights up green when it's done, red when it failed and amber when it needs you. Connect Claude Code with one click in **Settings → jobs**, or copy the small helper there into your terminal and put `aglow` in front of anything long:
+A build, a render, a coding agent: it lights up green when it's done, red when it failed and amber when it needs you. Connect Claude Code, Codex, Gemini CLI, Cursor, opencode or Aider with one click in **Settings → jobs** ([what each can say](docs/agents.md)), or copy the small helper there into your terminal and put `aglow` in front of anything long:
 
 ```sh
 aglow cargo build

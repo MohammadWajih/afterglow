@@ -8,13 +8,23 @@
 // The windows only exist while they're needed: made when something waits on
 // a covered monitor, gone LINGER after nothing does (and with the last one,
 // the native strips' thread).
-// Never shown over a fullscreen app, while paused from the tray, during Do
+// Never shown over a fullscreen app (a game, exclusive fullscreen, a
+// presentation: platform::fullscreen_app_in_front), while paused from the tray, during Do
 // Not Disturb (when the user wants that quiet), while AfterGlow is quiet
 // (hover.rs) or while OLED care rests the screen.
 //
 // What it shows (`show`): everything waiting, or only jobs (jobs.rs: done,
 // failed, needs you, running), for people who want the edge for their long
 // work and the wallpaper for messages.
+//
+// An app is a pool of light. A job is a hairline segment of its own
+// (native/src/edgejobs.rs), oldest first, so several at once can be told
+// apart; hovering one shows a tag with its name and state, and resting on it
+// a second dismisses that one segment. That takes it off the edge only
+// (`dismissed`): the job stays in the waiting-list corner and on the
+// wallpaper until it's answered or finished, and it's back on the edge when
+// its state changes. Resting on an app's light marks the app seen, as on
+// the wallpaper.
 //
 // Also the tray icon: it takes the waiting apps' colours in turn.
 //
@@ -136,6 +146,8 @@ pub struct Edges {
     tray: Mutex<Option<[u8; 3]>>,
     /// Who the tray tooltip names
     named: Mutex<Vec<String>>,
+    /// Jobs whose segment was dismissed on the edge, and in which state
+    dismissed: Mutex<Vec<(String, &'static str)>>,
     wake: (Mutex<bool>, Condvar),
     /// The native strips' thread, while any strip exists (Windows, macOS)
     #[cfg(any(windows, target_os = "macos"))]
@@ -167,7 +179,7 @@ pub fn nudge(app: &AppHandle) {
 
 /// Something new from an app: its light swells, also when it's already lit
 pub fn pop(app: &AppHandle, source: &str) {
-    if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) {
+    if !app.state::<Host>().settings.lock().unwrap().edge.shows(source) || (source.starts_with(crate::jobs::PREFIX) && !crate::jobs::tells(app).edge) {
         return;
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -176,9 +188,55 @@ pub fn pop(app: &AppHandle, source: &str) {
     }
 }
 
-fn samples() -> Vec<Lantern> {
+/// One thing the edge shows: an app's light, or a job's segment (`kind`
+/// says its state, `name` what its tag calls it)
+#[derive(Clone, PartialEq, Debug)]
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+struct Light {
+    source: String,
+    colour: [u8; 3],
+    kind: &'static str,
+    name: String,
+}
+
+fn app_light(l: Lantern) -> Light {
+    Light { source: l.source, colour: l.colour, kind: "", name: String::new() }
+}
+
+fn job_light(j: crate::jobs::EdgeJob) -> Light {
+    Light { source: j.source, colour: j.colour, kind: j.kind, name: j.name }
+}
+
+fn samples() -> Vec<Light> {
     // names of their own: looking at a sample must not mark the real app seen
-    ["whatsapp", "slack", "gmail"].iter().map(|s| Lantern { source: format!("sample-{s}"), colour: crate::apps::own_colour(s), kind: "" }).collect()
+    ["whatsapp", "slack", "gmail"].iter().map(|s| Light { source: format!("sample-{s}"), colour: crate::apps::own_colour(s), kind: "", name: String::new() }).collect()
+}
+
+/// The jobs still on the edge: not the ones dismissed there, unless their
+/// state has changed since (that's news). Forgets dismissals that no longer
+/// apply.
+fn undismissed(jobs: Vec<crate::jobs::EdgeJob>, dismissed: &mut Vec<(String, &'static str)>) -> Vec<crate::jobs::EdgeJob> {
+    dismissed.retain(|(source, kind)| jobs.iter().any(|j| j.source == *source && j.kind == *kind));
+    jobs.into_iter().filter(|j| !dismissed.iter().any(|(source, _)| *source == j.source)).collect()
+}
+
+/// The cursor rested on something on the edge. A job: only its segment
+/// goes. An app: it's seen, everywhere.
+#[cfg(any(windows, target_os = "macos"))]
+fn seen(app: &AppHandle, source: String) {
+    if !source.starts_with(crate::jobs::PREFIX) {
+        crate::signals::dismiss_lantern(app.clone(), source);
+        return;
+    }
+    // (a sample job isn't in the list: nothing to remember)
+    if let Some(job) = crate::jobs::edge_jobs(app).into_iter().find(|j| j.source == source) {
+        let edges = app.state::<Edges>();
+        let mut dismissed = edges.dismissed.lock().unwrap();
+        dismissed.retain(|(s, _)| *s != source);
+        dismissed.push((source, job.kind));
+        crate::alog!("afterglow: edge: a job's segment dismissed ({})", job.kind);
+    }
+    nudge(app);
 }
 
 fn tick(app: &AppHandle) {
@@ -192,12 +250,18 @@ fn tick(app: &AppHandle) {
     // whatever the edge shows
     let mut waiting = signals::lanterns(app);
     tray_icon(app, &cfg, &waiting);
-    waiting.retain(|l| cfg.shows(&l.source));
+    // apps are lights; jobs have segments of their own, and only when the
+    // edge is how they tell you (Settings → jobs)
+    waiting.retain(|l| cfg.shows(&l.source) && !l.source.starts_with(crate::jobs::PREFIX));
+    let job_lights = crate::jobs::tells(app).edge;
 
     let trying = edges.trying.lock().unwrap().is_some_and(|until| Instant::now() < until);
-    let mut items = if trying { samples() } else { waiting };
-    if !trying && !crate::hover::quiet(app) {
-        items.extend(crate::jobs::running_light(app));
+    let mut items: Vec<Light> = if trying { samples() } else { waiting.into_iter().map(app_light).collect() };
+    if job_lights && trying {
+        items.extend(crate::jobs::sample_jobs().into_iter().map(job_light));
+    } else if job_lights && !crate::hover::quiet(app) {
+        let jobs = undismissed(crate::jobs::edge_jobs(app), &mut edges.dismissed.lock().unwrap());
+        items.extend(jobs.into_iter().map(job_light));
     }
     let allowed = (cfg.on || trying)
         && !items.is_empty()
@@ -266,7 +330,7 @@ fn tick(app: &AppHandle) {
 /// draw. Called from the edge thread (the strips have a thread of their own;
 /// nothing here needs the main one).
 #[cfg(any(windows, target_os = "macos"))]
-fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Lantern], cfg: &Edge) {
+fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec<(Strip, bool)>, fullscreen: bool, strips: &[Strip], items: &[Light], cfg: &Edge) {
     use afterglow_native::{edge as lights, strips as native};
     let edges = app.state::<Edges>();
     let mut held = edges.native.lock().unwrap();
@@ -282,7 +346,7 @@ fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec
             // dismissing runs elsewhere: the strips' thread never waits on the app
             let on_seen: native::OnSeen = std::sync::Arc::new(move |source| {
                 let a = a.clone();
-                thread::spawn(move || crate::signals::dismiss_lantern(a, source));
+                thread::spawn(move || seen(&a, source));
             });
             match native::Strips::open(on_seen) {
                 Ok(n) => *held = Some(n),
@@ -314,7 +378,7 @@ fn native_strips(app: &AppHandle, make: Vec<Strip>, close: Vec<Strip>, turn: Vec
             }
         }
         // told every time
-        let items: Vec<lights::Item> = items.iter().map(|l| lights::Item { source: l.source.clone(), colour: l.colour, kind: l.kind.to_string() }).collect();
+        let items: Vec<lights::Item> = items.iter().map(|l| lights::Item { source: l.source.clone(), colour: l.colour, kind: l.kind.to_string(), name: l.name.clone() }).collect();
         for s in strips.iter().filter(|s| !failed.contains(&s.label)) {
             n.look(s.id, lights::Look { items: items.clone(), shown: s.shown, look: cfg.look.clone(), side: cfg.side.clone(), strength: cfg.strength.clone() });
         }
@@ -452,5 +516,23 @@ mod tests {
         assert_eq!(names_line(&names[..2]).unwrap(), "waiting: WhatsApp, Slack");
         assert_eq!(names_line(&names).unwrap(), "waiting: WhatsApp, Slack, Gmail and 2 more");
         assert_eq!(names_line(&[]), None);
+    }
+    #[test]
+    fn a_dismissed_segment_stays_off_the_edge_until_its_state_changes() {
+        let job = |id: &str, kind: &'static str| crate::jobs::EdgeJob { source: format!("job:{id}"), name: id.into(), kind, colour: [1, 2, 3] };
+        let names = |jobs: Vec<crate::jobs::EdgeJob>| jobs.iter().map(|j| j.name.clone()).collect::<Vec<_>>().join(" ");
+        let mut dismissed = vec![("job:b".to_string(), "failed")];
+        // b was dismissed as failed: only the others show, in their order
+        assert_eq!(names(undismissed(vec![job("a", "running"), job("b", "failed"), job("c", "done")], &mut dismissed)), "a c");
+        assert_eq!(dismissed.len(), 1);
+        // it runs again: that's news, and the dismissal is forgotten
+        assert_eq!(names(undismissed(vec![job("a", "running"), job("b", "running"), job("c", "done")], &mut dismissed)), "a b c");
+        assert!(dismissed.is_empty());
+        // so failing again shows again
+        assert_eq!(names(undismissed(vec![job("b", "failed")], &mut dismissed)), "b");
+        // a job that's gone is forgotten too
+        dismissed.push(("job:z".to_string(), "done"));
+        undismissed(vec![job("a", "running")], &mut dismissed);
+        assert!(dismissed.is_empty());
     }
 }

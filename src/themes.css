@@ -61,6 +61,7 @@
   --bg: #000000;
   --dim: #868b88;
   --accent: #33ff99;
+  --on: var(--accent); /* what's picked, on black (a card's star) */
   background: var(--bg);
 }
 /* no scanlines or vignette on white */

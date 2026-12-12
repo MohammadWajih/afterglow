@@ -8,7 +8,9 @@
 //   apps.rs       apps_state, set_app, add_app, … (appspage.js)
 //   signals.rs    send_signal, unread_by_app
 //   awake.rs      awake_state, awake_apps, set_awake, set_awake_now (awakepage.js)
-//   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude (jobspage.js)
+//   jobs.rs       jobs_state, set_jobs, forget_job, try_job; claude.rs connect_claude;
+//                 set_job_tell; agents.rs connect_agent; petpop.rs try_petpop
+//   deskpet.rs    set_deskpet (petpage.js)
 //   edge.rs       set_edge, try_edge (edgepage.js)
 //   hover.rs      set_corner, hover_state, set_hover, set_quiet_now (cornerspage.js)
 //   host.rs       power_state, set_paused (powerpage.js)
@@ -31,6 +33,7 @@ import { startJobs } from "./jobspage.js";
 import { startActivity } from "./activitypage.js";
 import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
+import { startPet } from "./petpage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
 import "./wallpage.css";
@@ -65,6 +68,11 @@ function standIn(cmd, a) {
       s.wallpaper = a.id;
       s.options = { ...(s.options ?? {}), [a.id]: a.options };
       return save();
+    case "set_favourite":
+      s.favourites = (s.favourites ?? []).filter((id) => id !== a.id);
+      if (a.on) s.favourites.push(a.id);
+      save();
+      return s.favourites;
     case "set_fps":
       s.fps = a.fps;
       return save();
@@ -191,16 +199,31 @@ function standIn(cmd, a) {
     case "power_state":
       return { paused: !!s.paused, screens: [{ w: 2560, h: 1440, reason: s.paused ? "you" : "", renderer: "gpu" }, { w: 1080, h: 1920, reason: s.paused ? "you" : "covered", renderer: "cpu" }], has_battery: false, os: /Mac/.test(navigator.userAgent) ? "macos" : "windows", cpu: 1.24 };
     case "set_jobs":
-      s.jobs = a.jobs;
+      s.jobs = { ...a.jobs, tell: s.jobs?.tell ?? "" };
       return save();
+    case "set_job_tell":
+      // jobs.rs: the pet into a corner, the edge switched on
+      if (a.tell !== "edge" && !s.deskpet?.on) s.deskpet = { pet: "cat", show: "always", ...(s.deskpet ?? {}), on: true, corner: ["bottom-right", "bottom-left", "top-right", "top-left"].find((c) => !layoutOf(s)[c]) ?? "bottom-right" };
+      if (a.tell !== "pet") s.edge = { ...(s.edge ?? {}), on: true };
+      s.jobs = { ...(s.jobs ?? {}), tell: a.tell };
+      return save();
+    case "set_deskpet":
+      // deskpet.rs: on and corner are the corners page's
+      s.deskpet = { ...a.deskpet, on: !!s.deskpet?.on, corner: s.deskpet?.corner ?? "bottom-right" };
+      save();
+      return s.deskpet;
     case "try_job":
     case "forget_job":
+    case "try_petpop":
       return null;
+    case "connect_agent":
+      s.agents = { ...s.agents, [a.agent]: a.on };
+      return save();
     case "connect_claude":
       s.claude = a.on;
       return save();
     case "jobs_state":
-      return { claude: s.claude ? "on" : "off", jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
+      return { claude: s.claude ? "on" : "off", steps_out: !/Mac/.test(navigator.userAgent), tell: !s.deskpet?.on || s.jobs?.tell === "edge" ? "edge" : s.jobs?.tell === "both" ? "both" : "pet", agents: [["codex", "Codex", "In Codex, open /hooks and trust AfterGlow's hooks."], ["gemini", "Gemini", ""], ["cursor", "Cursor", ""], ["opencode", "opencode", "Start opencode again."], ["aider", "Aider", ""]].map(([id, name, then]) => ({ id, name, then, about: `What connecting ${name} changes.`, status: id === "cursor" ? "missing" : s.agents?.[id] ? "on" : "off" })), jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
     case "set_edge":
       s.edge = a.edge;
       return save();
@@ -226,7 +249,9 @@ function standIn(cmd, a) {
         if (s.clock.on) s.now_playing.corner = other;
         else s.clock.corner = other;
       }
-      s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing")) };
+      s.deskpet = { ...(s.deskpet ?? {}), on: !!at("pet"), corner: at("pet") ?? s.deskpet?.corner ?? "bottom-right" };
+      if (!s.deskpet.on && ["pet", "both"].includes(s.jobs?.tell)) s.jobs.tell = "edge";
+      s.hover = { ...(s.hover ?? {}), corners: Object.fromEntries(Object.entries(m).filter(([, t]) => t !== "clock" && t !== "playing" && t !== "pet")) };
       save();
       return layoutOf(s);
     }
@@ -317,7 +342,7 @@ function show() {
 }
 addEventListener("hashchange", show);
 
-let settings = { wallpaper: "jellyfish", options: {}, renderer: "auto" };
+let settings = { wallpaper: "jellyfish", options: {}, renderer: "auto", favourites: [] };
 
 // =========================== wallpaper ===========================
 const cards = new Map(); // id -> { el, preview, selects, button }
@@ -422,6 +447,36 @@ function markShowing() {
   }
 }
 
+// ---- favourites: a star on each card (settings.rs set_favourite). Starred
+// ones come first, in the order they were starred; the rest as the catalog
+// has them. The tray menu lists the same ones (tray.rs).
+const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"/></svg>';
+function orderCards() {
+  const favs = settings.favourites.filter((id) => cards.has(id));
+  const rest = WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id));
+  const order = [...favs, ...rest];
+  const moved = order.some((id, i) => $("#cards").children[i] !== cards.get(id).el);
+  const held = document.activeElement; // moving a card drops the keyboard's focus
+  for (const id of order) {
+    const card = cards.get(id);
+    const on = favs.includes(id);
+    card.star.setAttribute("aria-pressed", String(on));
+    card.star.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
+    card.star.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
+    if (moved) $("#cards").append(card.el);
+  }
+  if (held && held !== document.activeElement && $("#cards").contains(held)) held.focus({ preventScroll: true });
+}
+async function star(card) {
+  const on = card.star.getAttribute("aria-pressed") !== "true";
+  try {
+    settings.favourites = (await invoke("set_favourite", { id: card.id, on })) ?? settings.favourites;
+    orderCards();
+  } catch (e) {
+    console.warn(`afterglow: ${e}`);
+  }
+}
+
 async function choose(id) {
   const options = optionsOf(cards.get(id));
   await invoke("set_wallpaper", { id, options });
@@ -470,7 +525,7 @@ for (const w of WALLPAPERS) {
   el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><img alt="" /></div>
+    <div class="preview"><img alt="" /><button type="button" class="star" aria-pressed="false">${STAR}</button></div>
     <div class="body">
       <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
@@ -504,7 +559,7 @@ for (const w of WALLPAPERS) {
   }
   el.dataset.tag = w.tag ?? "";
   el.dataset.id = w.id;
-  const card = { id: w.id, el, img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
+  const card = { id: w.id, name: w.name, el, star: $(".star", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
   // live only while the cursor rests on it (or it has the keyboard's focus)
   el.addEventListener("pointerenter", () => goLive(card));
   el.addEventListener("pointerleave", () => stopLive(card));
@@ -521,6 +576,9 @@ for (const w of WALLPAPERS) {
     });
   card.button.addEventListener("click", () => choose(w.id));
   $(".still", detail).addEventListener("click", (e) => saveStill(w.id, e.currentTarget, $(".wd-note", detail)));
+  // the star is its own button: it never opens the wallpaper's page
+  card.star.addEventListener("click", (e) => (e.stopPropagation(), star(card)));
+  card.star.addEventListener("keydown", (e) => e.stopPropagation());
   const open = () => (location.hash = `#wallpaper/${w.id}`);
   el.addEventListener("click", open);
   el.addEventListener("keydown", (e) => e.target === el && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()));
@@ -638,7 +696,8 @@ const awakePage = startAwake({ invoke, inApp: IN_APP }); // awakepage.js
 const jobsPage = startJobs({ invoke, inApp: IN_APP }); // jobspage.js
 const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
-cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage }); // cornerspage.js
+const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
+cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,
   pics,
@@ -820,7 +879,8 @@ syswallButtons.forEach((b) =>
 let first = true;
 async function load() {
   const saved = await invoke("get_settings");
-  settings = { wallpaper: saved.wallpaper ?? "jellyfish", options: saved.options ?? {}, renderer: saved.renderer ?? "auto" };
+  settings = { wallpaper: saved.wallpaper ?? "jellyfish", options: saved.options ?? {}, renderer: saved.renderer ?? "auto", favourites: saved.favourites ?? [] };
+  orderCards();
   const fps = String(saved.fps ?? 30);
   savedFps = Number(fps) || 30;
   fpsInputs.forEach((input) => (input.checked = input.value === fps));
@@ -840,6 +900,7 @@ async function load() {
   playingPage.show(saved.now_playing);
   cornersPage.show(saved);
   jobsPage.show(saved.jobs);
+  petPage.show(saved.deskpet);
   showPausing(saved);
   $("#autostart").checked = await invoke("autostart_state");
   if (first) {

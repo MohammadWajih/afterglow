@@ -1,10 +1,10 @@
 // Settings → corners (hover.rs set_corner, set_hover, set_quiet_now): each
-// corner of the desktop holds one thing: the clock, the now-playing card, the
-// waiting list, or an action that runs after a rest. The page is built round
+// corner of the desktop holds one thing: the clock, the now-playing card,
+// DeskPet, the waiting list, or an action that runs after a rest. The page is built round
 // one big picture, the showing wallpaper with the four corners on it; click
 // a corner (or use the arrow keys) and what it holds is listed under it, with
 // that thing's options beside the list (the clock's are clockpage.js's, now
-// playing's nowplayingpage.js's).
+// playing's nowplayingpage.js's, the pet's petpage.js's).
 //
 // The picture draws the real things on a 1920 x 1080 screen (a real
 // monitor, so they keep their desktop proportions) scaled to fit: in the app
@@ -23,6 +23,7 @@ import { queryFor } from "./wallpapers/catalog.js";
 import { attempt } from "./powerpage.js";
 import { CLOCK_DEFAULTS } from "./clockpage.js";
 import { NP_DEFAULTS } from "./nowplayingpage.js";
+import { PET_DEFAULTS } from "./petpage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
@@ -34,6 +35,7 @@ export const THINGS = {
   playing: { name: "now playing", kind: "shows" },
   list: { name: "waiting list", kind: "shows" },
   calendar: { name: "calendar", kind: "shows" },
+  pet: { name: "desk pet", kind: "shows" },
   quiet: { name: "quiet", kind: "does" },
   seen: { name: "all seen", kind: "does", about: "Everything waiting counts as seen: the lanterns go out." },
   pause: { name: "pause", kind: "does", about: "Pauses the wallpaper, or plays it again." },
@@ -67,6 +69,8 @@ const SAMPLE_LIST = [
 /** The corners from the saved parts (hover.rs layout) */
 export function layoutOf(s = {}) {
   const m = { ...(s.hover?.corners ?? {}) };
+  const pet = { ...PET_DEFAULTS, ...(s.deskpet ?? {}) };
+  if (pet.on && !m[pet.corner]) m[pet.corner] = "pet";
   const np = { ...NP_DEFAULTS, ...(s.now_playing ?? {}) };
   const clock = { ...CLOCK_DEFAULTS, ...(s.clock ?? {}) };
   if (np.on) m[np.corner] = "playing";
@@ -74,9 +78,9 @@ export function layoutOf(s = {}) {
   return m;
 }
 
-/** settings(): main.js's { wallpaper, options }; clockPage, playingPage: their
- * pages. Returns { show(saved settings) } */
-export function startCorners({ invoke, pics = null, query = queryFor, settings, clockPage, playingPage }) {
+/** settings(): main.js's { wallpaper, options }; clockPage, playingPage, petPage:
+ * their pages. Returns { show(saved settings) } */
+export function startCorners({ invoke, pics = null, query = queryFor, settings, clockPage, playingPage, petPage }) {
   const page = $("#page-corners");
   const screen = $("#corners-screen");
   const canvas = $("canvas.cn-wall", screen);
@@ -116,7 +120,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     state: async () => ({ ...st, ...(await invoke("hover_state").catch(() => ({}))) }),
     // trying only says what it would do
     act: async (action) => `${labelFor(action, st)} (just trying)`,
-    taken: () => [where("clock"), where("playing")].filter(Boolean),
+    taken: () => [where("clock"), where("playing"), where("pet")].filter(Boolean),
     root: face,
   });
   // arrange: the list and the actions' labels drawn still, one per corner
@@ -129,6 +133,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     const np = { ...NP_DEFAULTS, ...playingPage.get() };
     const clockAt = where("clock");
     const cardAt = where("playing");
+    const petAt = where("pet");
     const arranging = mode === "edit";
     // each part is told again only when its settings changed: configuring
     // resets it, which would cut short a rest in "try it"
@@ -153,7 +158,9 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     }
     const musicCfg = { ...np, on: !!cardAt, corner: cardAt ?? np.corner, show: arranging ? "always" : np.show };
     once("music", musicCfg, (v) => music.configure(v));
-    const actions = Object.fromEntries(Object.entries(layout).filter(([, t]) => t !== "clock" && t !== "playing"));
+    const actions = Object.fromEntries(Object.entries(layout).filter(([, t]) => t !== "clock" && t !== "playing" && t !== "pet"));
+    // the pet is only drawn by the app (there is no web pet): the page's own picture names it
+    const petCfg = { ...PET_DEFAULTS, ...petPage.get(), on: !!petAt, corner: petAt ?? "bottom-right", show: arranging ? "always" : petPage.get().show };
     once("corners", { ...hover, corners: arranging ? {} : actions }, (v) => tryCorners.configure(v));
     // drawn by the app: the walls' own corners hear the same, and arranging shows them all at once
     if (nativeWall) {
@@ -161,6 +168,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
       tellNative("nowplaying-prefs", musicCfg);
       tellNative("nowplaying", { ...song, at: song === SAMPLE ? sampleAt : song.at });
       tellNative("hover", { ...hover, corners: actions });
+      tellNative("deskpet", petCfg);
       tellNative("state", {
         ...st,
         list: st.list?.length ? st.list : SAMPLE_LIST,
@@ -171,7 +179,7 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     }
     still.hidden = !arranging;
     const colours = cornerColours(hover, wall().wall, wall().tint);
-    still.innerHTML = Object.entries(actions)
+    still.innerHTML = [...Object.entries(actions), ...(petAt ? [[petAt, "pet"]] : [])]
       .map(([corner, thing]) => {
         const right = corner.endsWith("right");
         const bottom = corner.startsWith("bottom");
@@ -452,11 +460,16 @@ export function startCorners({ invoke, pics = null, query = queryFor, settings, 
     else delete layout[sel];
     paint();
     try {
+      // how jobs told you while the pet was there (only asked when it was)
+      const told = Object.values(before).includes("pet") ? (await invoke("get_settings").catch(() => null))?.jobs?.tell ?? "edge" : "edge";
       layout = await invoke("set_corner", { corner: sel, thing });
       const saved = await invoke("get_settings");
       clockPage.set({ on: saved.clock?.on, corner: saved.clock?.corner });
       playingPage.set({ on: saved.now_playing?.on, corner: saved.now_playing?.corner });
-      note.textContent = "";
+      petPage.set({ on: !!saved.deskpet?.on, corner: saved.deskpet?.corner ?? PET_DEFAULTS.corner });
+      // the pet left: jobs that told you through it go back to the edge (hover.rs set_corner)
+      const petLeft = told !== "edge" && !saved.deskpet?.on && saved.jobs?.on;
+      note.textContent = petLeft ? "The pet left its corner, so jobs tell you through the edge glow again (jobs)." : "";
     } catch (e) {
       layout = before;
       note.textContent = `not saved: ${e}`;

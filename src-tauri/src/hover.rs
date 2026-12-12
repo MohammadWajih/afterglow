@@ -1,8 +1,8 @@
 // Corners: each corner of the desktop holds one thing (Settings → corners,
-// src/cornerspage.js). The clock and the now-playing card keep their own
-// settings (settings.clock, settings.now_playing: on and corner say where
-// they are); everything else is here, in `hover.corners`. `layout` puts the
-// three together and `set_corner` changes them as one, so two things never
+// src/cornerspage.js). The clock, the now-playing card and DeskPet keep
+// their own settings (settings.clock, settings.now_playing,
+// settings.deskpet: on and corner say where they are); everything else is
+// here, in `hover.corners`. `layout` puts them together and `set_corner` changes them as one, so two things never
 // share a corner.
 //
 // The hover corners: rest the cursor in a corner and something happens
@@ -33,7 +33,7 @@ use crate::extras::CORNERS;
 /// What a corner can do ("" = nothing)
 pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
 /// What a corner can hold: the clock, the now-playing card, or an action
-pub const THINGS: &[&str] = &["clock", "playing", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
+pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
 /// The calendar corner's choices: which meetings, what happens before one,
 /// and whether titles show
 pub const CAL_RANGES: &[&str] = &["today", "two", "next5"];
@@ -231,6 +231,8 @@ pub struct HoverState {
     pub meetings: Vec<crate::calendar::Meeting>,
     pub calendar_status: String,
     pub prefs: Hover,
+    /// Every job, for DeskPet (overlay/pet.rs)
+    pub jobs: Vec<crate::jobs::PetJob>,
 }
 
 fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
@@ -273,12 +275,23 @@ pub fn state_for(app: &AppHandle, label: &str) -> HoverState {
         meetings,
         calendar_status,
         prefs,
+        jobs: crate::jobs::snapshot(&app),
     }
 }
 
 /// A corner was rested on: do its thing. Returns what to say ("quiet for 1 h").
 #[tauri::command]
 pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
+    // DeskPet: the cursor rested on the pet, so this finished job is seen (its id stays out of the log)
+    if let Some(id) = action.strip_prefix("job-seen:") {
+        signals::dismiss_lantern(app, format!("{}{id}", crate::jobs::PREFIX));
+        return Ok(String::new());
+    }
+    // DeskPet: the pet was clicked, so its job's window comes forward
+    if let Some(id) = action.strip_prefix("job-open:") {
+        crate::jobs::open(&app, id);
+        return Ok(String::new());
+    }
     crate::alog!("afterglow: hover corner: {action}");
     match action.as_str() {
         "quiet" => {
@@ -316,9 +329,13 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
 
 // ---- Settings → corners ----
 
-/// corner -> what it holds, from the clock, the card and the hover corners
+/// corner -> what it holds, from the clock, the card, DeskPet and the hover corners
 pub fn layout(s: &Settings) -> BTreeMap<String, String> {
     let mut m = s.hover.corners.clone();
+    if s.deskpet.on {
+        // (never over something else: deskpet.rs keep_clear then moves it)
+        m.entry(s.deskpet.corner.clone()).or_insert_with(|| "pet".into());
+    }
     if s.now_playing.on {
         m.insert(s.now_playing.corner.clone(), "playing".into());
     }
@@ -348,7 +365,8 @@ pub fn place(m: &mut BTreeMap<String, String>, corner: &str, thing: &str) {
 
 /// Write a layout back where each part lives. The clock or card that's in no
 /// corner is off, and keeps a corner of its own (set_clock and
-/// set_now_playing refuse the other one's corner).
+/// set_now_playing refuse the other one's corner). So is the pet; where it
+/// was last is only where it's looked for first.
 fn apply(s: &mut Settings, m: &BTreeMap<String, String>) {
     let at = |thing: &str| m.iter().find(|(_, t)| t.as_str() == thing).map(|(c, _)| c.clone());
     let (clock, card) = (at("clock"), at("playing"));
@@ -360,6 +378,11 @@ fn apply(s: &mut Settings, m: &BTreeMap<String, String>) {
     if let Some(c) = card {
         s.now_playing.corner = c;
     }
+    let pet = at("pet");
+    s.deskpet.on = pet.is_some();
+    if let Some(c) = pet {
+        s.deskpet.corner = c;
+    }
     if s.clock.corner == s.now_playing.corner {
         // one of them is off: it moves to a corner the other doesn't have
         let other = CORNERS.iter().find(|c| **c != s.clock.corner).unwrap().to_string();
@@ -370,6 +393,27 @@ fn apply(s: &mut Settings, m: &BTreeMap<String, String>) {
         }
     }
     s.hover.corners = m.iter().filter(|(_, t)| CORNER_ACTIONS.contains(&t.as_str())).map(|(c, t)| (c.clone(), t.clone())).collect();
+}
+
+/// After a change to the corners: if the pet is in none now, jobs that told
+/// you through it (Settings → jobs) go back to the edge
+/// (the edge is switched on with it, as choosing "edge glow" does: a job
+/// must not be left with no way to tell you)
+pub fn pet_left(s: &mut Settings) {
+    if !s.deskpet.on && matches!(s.jobs.tell.as_str(), "pet" | "both") {
+        s.jobs.tell = "edge".into();
+        s.edge.on = true;
+    }
+}
+
+/// Put the pet in a corner that holds nothing (where it was last, if
+/// that's free). False when every corner is taken.
+pub fn put_pet(s: &mut Settings) -> bool {
+    let mut m = layout(s);
+    let Some(corner) = crate::deskpet::free_corner(&m, &s.deskpet.corner) else { return false };
+    place(&mut m, &corner, "pet");
+    apply(s, &m);
+    true
 }
 
 /// Settings → corners: what one corner holds. Returns the new layout.
@@ -384,12 +428,14 @@ pub fn set_corner(app: AppHandle, corner: String, thing: String) -> Result<BTree
         let mut m = layout(&s);
         place(&mut m, &corner, &thing);
         apply(&mut s, &m);
+        pet_left(&mut s);
         (s.clone(), layout(&s))
     };
     settings::save(&app, &snapshot);
     host::emit_to_walls(&app, "clock", snapshot.clock.clone());
     host::emit_to_walls(&app, "nowplaying-prefs", snapshot.now_playing.clone());
     host::emit_to_walls(&app, "hover", snapshot.hover.clone());
+    crate::deskpet::emit(&app);
     crate::nowplaying::nudge(&app);
     crate::calendar::nudge(&app);
     crate::alog!("afterglow: corners: {m:?}");
@@ -454,6 +500,36 @@ mod tests {
         assert!(s.clock.on && s.clock.corner == "top-left");
     }
 
+    /// DeskPet is one of the things a corner holds: put there like the rest
+    #[test]
+    fn the_pet_is_put_in_a_corner_like_anything_else() {
+        let mut s = Settings::default(); // the clock top right, no pet
+        s.hover.corners.insert("bottom-left".into(), "list".into());
+        assert!(!layout(&s).values().any(|t| t == "pet"));
+        // into an empty corner: it's on, there
+        let mut m = layout(&s);
+        place(&mut m, "bottom-right", "pet");
+        apply(&mut s, &m);
+        assert!(s.deskpet.on && s.deskpet.corner == "bottom-right");
+        assert_eq!(layout(&s).get("bottom-right").map(String::as_str), Some("pet"));
+        // onto the waiting list's corner: they swap
+        let mut m = layout(&s);
+        place(&mut m, "bottom-left", "pet");
+        apply(&mut s, &m);
+        assert_eq!(corners(&s), [("bottom-left".into(), "pet".into()), ("bottom-right".into(), "list".into()), ("top-right".into(), "clock".into())]);
+        assert!(!s.hover.corners.values().any(|t| t == "pet"), "the pet is no hover corner");
+        // the clock put where the pet is: the pet goes where the clock was
+        let mut m = layout(&s);
+        place(&mut m, "bottom-left", "clock");
+        apply(&mut s, &m);
+        assert!(s.deskpet.on && s.deskpet.corner == "top-right" && s.clock.corner == "bottom-left");
+        // taken out of its corner: off
+        let mut m = layout(&s);
+        place(&mut m, "top-right", "");
+        apply(&mut s, &m);
+        assert!(!s.deskpet.on);
+    }
+
     #[test]
     fn taking_the_clock_out_turns_it_off_and_keeps_corners_apart() {
         let mut s = Settings::default();
@@ -478,5 +554,33 @@ mod tests {
         assert!(s.hover.corners.is_empty());
         assert!(s.hover.on);
         assert_eq!(s.hover.quiet_minutes, 60);
+    }
+    #[test]
+    fn the_pet_takes_a_free_corner_and_leaving_hands_jobs_to_the_edge() {
+        // (defaults: the clock top right; the pet was last bottom right)
+        let mut s = Settings::default();
+        s.now_playing.on = true;
+        s.now_playing.corner = "bottom-right".into();
+        assert!(put_pet(&mut s));
+        assert!(s.deskpet.on);
+        assert_eq!(layout(&s).get(&s.deskpet.corner).map(String::as_str), Some("pet"));
+        assert_ne!(s.deskpet.corner, "bottom-right", "the card keeps its corner");
+        // the pet tells you of jobs; then it's taken out of its corner
+        s.jobs.tell = "pet".into();
+        pet_left(&mut s);
+        assert_eq!(s.jobs.tell, "pet", "still in its corner: nothing changes");
+        let mut m = layout(&s);
+        let corner = s.deskpet.corner.clone();
+        place(&mut m, &corner, "");
+        apply(&mut s, &m);
+        pet_left(&mut s);
+        assert!(!s.deskpet.on);
+        assert_eq!(s.jobs.tell, "edge");
+        // every corner taken: no room for it
+        for (c, thing) in [("top-left", "list"), ("bottom-left", "quiet")] {
+            s.hover.corners.insert(c.into(), thing.into());
+        }
+        assert!(!put_pet(&mut s));
+        assert!(!s.deskpet.on);
     }
 }

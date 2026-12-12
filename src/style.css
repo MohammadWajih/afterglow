@@ -301,6 +301,51 @@ input[type="color"] {
 .preview img:not([src]) {
   visibility: hidden; /* no broken-image mark while it's being made */
 }
+/* a favourite's star (main.js orderCards): an outline until it's starred,
+   faint until the card is under the cursor */
+button.star,
+button.star:hover:not(:disabled) {
+  position: absolute;
+  z-index: 2; /* over the live frames */
+  top: 6px;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  padding: 4px;
+  border: 0;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--bg) 55%, transparent);
+  color: var(--logo-top); /* white in every theme: a preview is always black */
+  opacity: 0.45;
+  cursor: pointer;
+  transition: opacity 0.2s;
+}
+button.star::before,
+button.star::after {
+  content: none; /* no [ ] round it */
+}
+button.star svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+}
+.card:hover button.star,
+button.star:focus-visible {
+  opacity: 1;
+}
+button.star[aria-pressed="true"],
+button.star[aria-pressed="true"]:hover:not(:disabled) {
+  opacity: 1;
+  color: var(--on);
+}
+button.star[aria-pressed="true"] svg {
+  fill: currentColor;
+  filter: drop-shadow(0 0 4px rgba(var(--lit), 0.6));
+}
 .body {
   padding: 12px 14px 14px;
   display: flex;
@@ -2035,6 +2080,11 @@ button.small {
 .conn-row .dim {
   flex: 1;
 }
+/* what's left to do in a connected agent, under its row */
+.conn-then {
+  margin: 0 0 6px;
+  font-size: 12px;
+}
 .jobs-rows {
   max-width: 560px;
   grid-template-columns: 120px minmax(0, 1fr);
@@ -2244,10 +2294,13 @@ body[data-page="welcome"] .statusbar {
   color: var(--accent);
   text-shadow: 0 0 6px rgba(var(--lit), var(--lit-a));
 }
+/* nine picks, three by three: as wide as lets all three rows show in the
+   window without scrolling (a row is 0.625 of a tile's width plus its name) */
 .wl-tiles {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 10px;
+  width: min(100%, max(420px, (100vh - 420px) * 1.6));
 }
 button.wl-tile,
 button.wl-tile:hover:not(:disabled) {
@@ -2301,6 +2354,9 @@ button.wl-tile[aria-pressed="true"] {
 }
 .wl-on {
   color: var(--on);
+}
+.wl-test {
+  margin-top: 4px;
 }
 .wl-check .ok {
   color: var(--accent);
@@ -2408,9 +2464,6 @@ button.wl-main {
   padding: 3px 16px;
 }
 @media (max-width: 760px) {
-  .wl-tiles {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
   .wl-corners {
     grid-template-columns: minmax(0, 1fr);
   }

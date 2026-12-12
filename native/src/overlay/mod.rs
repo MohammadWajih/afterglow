@@ -4,7 +4,8 @@
 //! made on the CPU (`draw`) and laid over the frame (`quads`).
 //!
 //! The app sends what the web page hears as events (`event`: "clock", "hover",
-//! "nowplaying", "nowplaying-prefs", "oled", each with the same JSON), and is
+//! "nowplaying", "nowplaying-prefs", "oled", each with the same JSON; and
+//! "click", a click on the bare desktop, which the walls can't hear), and is
 //! asked things through `Calls`. Asking happens on a helper thread, so the
 //! drawing thread never waits for the app.
 //!
@@ -16,6 +17,7 @@ pub mod quads;
 
 mod card;
 mod cornerclock;
+pub(crate) mod pet;
 pub mod layout;
 mod corners;
 
@@ -130,6 +132,12 @@ fn flag_of(v: &Value, key: &str, into: &mut bool) {
         *into = b;
     }
 }
+/// Did the app's state change in anything but DeskPet's jobs? (their
+/// seconds differ at every look, and only the pet shows them)
+fn changed_but_jobs(old: Option<&Value>, new: &Value) -> bool {
+    let (Some(old), Some(new)) = (old.and_then(Value::as_object), new.as_object()) else { return true };
+    old.len() != new.len() || new.iter().any(|(key, v)| key != "jobs" && old.get(key) != Some(v))
+}
 
 /// Settings → clock (extras.rs Clock)
 pub struct ClockCfg {
@@ -167,11 +175,22 @@ pub struct MusicCfg {
     pub rest_to_pause: bool,
 }
 
+/// Settings -> jobs -> DeskPet (deskpet.rs Prefs)
+pub struct PetCfg {
+    pub on: bool,
+    /// cat, duck, blob, robot or aftey: the main pet
+    pub pet: String,
+    pub corner: String,
+    /// always, or hover: only while the cursor is in its corner
+    pub show: String,
+}
+
 /// Everything the parts share
 pub struct Shared {
     pub clock: ClockCfg,
     pub hover: HoverCfg,
     pub music: MusicCfg,
+    pub pet: PetCfg,
     /// the wallpaper showing and its palette, for "match the wallpaper" colours
     pub wall: String,
     pub tint: String,
@@ -182,7 +201,7 @@ pub struct Shared {
 impl Shared {
     /// The corners the clock and the card are in: a hover corner there does nothing
     pub fn taken(&self, corner: &str) -> bool {
-        (self.clock.on && self.clock.corner == corner) || (self.music.on && self.music.corner == corner)
+        (self.clock.on && self.clock.corner == corner) || (self.music.on && self.music.corner == corner) || (self.pet.on && self.pet.corner == corner)
     }
     /// The showing wallpaper's two colours, top and low (a monitor's big jellyfish may wear a hue of its own)
     pub fn wall_colours(&self, hue: Option<usize>) -> [Rgb; 2] {
@@ -198,6 +217,7 @@ struct Spot {
     /// every corner at once (show_all)
     board: corners::Board,
     card: card::Card,
+    pet: pet::Pet,
     /// OLED care's black cover: how dark, and since when the monitor is paused
     dark: f32,
     paused_since: Option<f64>,
@@ -250,12 +270,13 @@ impl Overlay {
             clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into() },
             hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into() },
             music: MusicCfg { on: false, show: "hover".into(), corner: "bottom-right".into(), size: "medium".into(), rest_to_pause: true },
+            pet: PetCfg { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into() },
             wall: String::new(),
             tint: String::new(),
             oled: false,
             rest: false,
         };
-        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
+        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
         Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false }
     }
 
@@ -310,6 +331,25 @@ impl Overlay {
                 self.music.set_track(v, &self.shared.music, now);
                 self.spots.iter_mut().for_each(|sp| sp.card.stale());
             }
+            "deskpet" => {
+                let p = &mut s.pet;
+                flag_of(v, "on", &mut p.on);
+                for (key, into) in [("pet", &mut p.pet), ("corner", &mut p.corner), ("show", &mut p.show)] {
+                    text_of(v, key, into);
+                }
+                self.spots.iter_mut().for_each(|sp| sp.pet.repaint());
+                self.look_at = now;
+            }
+            // a click on the bare desktop (the walls take no mouse events: the app's
+            // cursor loop saw it). On a pet: the app brings its job's terminal forward.
+            "click" => {
+                let spot = v["monitor"].as_u64().and_then(|i| self.spots.get(i as usize)).filter(|_| !self.show_all);
+                if let (Some(sp), Some(x), Some(y)) = (spot, v["x"].as_f64(), v["y"].as_f64()) {
+                    if let Some(id) = sp.pet.clicked((x as f32, y as f32)) {
+                        let _ = self.ask.send(Ask::Act(usize::MAX, 0, format!("job-open:{id}")));
+                    }
+                }
+            }
             "oled" => {
                 flag_of(v, "on", &mut s.oled);
                 flag_of(v, "rest", &mut s.rest);
@@ -340,6 +380,7 @@ impl Overlay {
             sp.hue = None;
             sp.clock.repaint();
             sp.corner.repaint();
+            sp.pet.repaint();
         }
     }
 
@@ -356,7 +397,7 @@ impl Overlay {
     /// Is there anything to draw or watch for at all? (when not, a wallpaper is drawn straight to the screen)
     pub fn active(&self) -> bool {
         let s = &self.shared;
-        s.oled || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
+        s.oled || s.pet.on || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
     }
 
     pub fn oled(&self) -> bool {
@@ -381,7 +422,12 @@ impl Overlay {
                     if let Some(sp) = self.spots.get_mut(i) {
                         sp.corner.answered(n, &value, i, &self.shared, now);
                     }
-                    self.spots.iter_mut().for_each(|sp| sp.corner.marks_stale());
+                    // DeskPet asks every second: the marks are made again only when
+                    // something they show changed, or a paused monitor would be
+                    // drawn again each time
+                    if changed_but_jobs(self.state.as_ref(), &value) {
+                        self.spots.iter_mut().for_each(|sp| sp.corner.marks_stale());
+                    }
                     self.state = Some(value);
                 }
                 Answer::Said(i, n, said) => {
@@ -394,11 +440,15 @@ impl Overlay {
         }
         // what's left on (quiet, paused, keeping awake) is looked at every 5 s while a corner could show it
         if now >= self.look_at {
-            self.look_at = now + 5.0;
             let h = &self.shared.hover;
-            if h.on && h.corners.values().any(|a| corners::has_mark(a)) {
+            let marks = h.on && h.corners.values().any(|a| corners::has_mark(a));
+            let pet = self.shared.pet.on;
+            if pet || marks {
                 let _ = self.ask.send(Ask::State(usize::MAX, 0));
             }
+            // DeskPet follows jobs closely while it shows; hidden (show on hover) it can wait, like the marks
+            let close = pet && self.spots.iter().any(|sp| sp.pet.live());
+            self.look_at = now + if close { 1.0 } else { 5.0 };
         }
         self.music.tick(now);
     }
@@ -436,6 +486,16 @@ impl Overlay {
                 corners::Wants::Act(n, action) => Ask::Act(i, n, action),
             });
         }
+        let was = sp.pet.live();
+        let pet = sp.pet.frame(&mut tools, s, view, state, if all { None } else { cursor }, paused, now, dt, colours);
+        changed |= pet.changed;
+        // the cursor rested on the pet: its finished jobs are seen (nobody waits for the answer)
+        for id in pet.seen {
+            let _ = self.ask.send(Ask::Act(usize::MAX, 0, format!("job-seen:{id}")));
+        }
+        if !was && sp.pet.live() {
+            self.look_at = now; // it's coming into view: what it shows should be fresh
+        }
         let card = sp.card.frame(&mut tools, s, &self.music, view, cursor, now, dt);
         changed |= card.changed;
         if card.toggle {
@@ -459,6 +519,7 @@ impl Overlay {
             // (the clock wanders with the picture; the rest stays put, as on the web)
             sp.clock.items(&mut items, move_by);
             sp.card.items(&mut items);
+            sp.pet.items(&mut items);
             sp.corner.items(&mut items);
             sp.board.items(&mut items);
         }
@@ -509,6 +570,7 @@ impl Overlay {
             // (the clock wanders with the picture; the rest stays put, as on the web)
             sp.clock.items(&mut items, move_by);
             sp.card.items(&mut items);
+            sp.pet.items(&mut items);
             sp.corner.items(&mut items);
             sp.board.items(&mut items);
         }
@@ -516,5 +578,143 @@ impl Overlay {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
         }
         self.quads.draw_cpu(out, &items);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn only_the_jobs_changing_is_no_change_for_the_marks() {
+        let a = json!({ "quiet": false, "waiting": 2, "jobs": [{ "name": "build", "state": "running", "secs": 4 }] });
+        let later = json!({ "quiet": false, "waiting": 2, "jobs": [{ "name": "build", "state": "running", "secs": 5 }] });
+        let quiet = json!({ "quiet": true, "waiting": 2, "jobs": [] });
+        assert!(!changed_but_jobs(Some(&a), &later));
+        assert!(changed_but_jobs(Some(&a), &quiet));
+        // the first answer, and one with a key more, count as changed
+        assert!(changed_but_jobs(None, &a));
+        assert!(changed_but_jobs(Some(&a), &json!({ "quiet": false, "waiting": 2, "jobs": [], "paused": true })));
+    }
+
+    /// DeskPet types and blinks, but not on a paused monitor (behind
+    /// windows, or paused by you): that one is drawn again only when a job
+    /// changes
+    #[test]
+    fn a_paused_monitor_is_not_drawn_again_for_the_pets_blinking() {
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(|| json!({})), Box::new(|a| Ok(a.to_string())), Box::new(|| {}));
+        o.event("deskpet", &json!({ "on": true, "pet": "cat", "corner": "bottom-right" }), 0.0);
+        let jobs = |state: &str| json!({ "waiting": 0, "quiet": false, "jobs": [{ "name": "build", "state": state, "secs": 3, "ran": 0 }] });
+        o.set_state(jobs("running"));
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let draws = |o: &mut Overlay, from: f64, paused: bool| (1..=20).filter(|k| o.frame(None, 0, view, None, false, paused, from + *k as f64 * 0.1)).count();
+        assert!(o.frame(None, 0, view, None, false, false, 10.0), "no pet drawn");
+        // running: it types, a new frame every 0.38 s
+        assert!(draws(&mut o, 10.0, false) >= 4, "the pet doesn't move");
+        // paused: the pose holds for as long as nothing changes
+        assert_eq!(draws(&mut o, 12.0, true), 0, "a paused monitor was drawn again");
+        // a job that needs you still shows, once
+        o.set_state(jobs("needs"));
+        assert!(o.frame(None, 0, view, None, false, true, 14.1), "the change didn't show");
+        assert_eq!(draws(&mut o, 14.1, true), 0);
+        // and it moves again when the monitor shows
+        assert!(draws(&mut o, 16.1, false) >= 2);
+    }
+
+    fn pet_overlay(show: &str, heard: std::sync::Arc<std::sync::Mutex<Vec<String>>>) -> Overlay {
+        let act = Box::new(move |a: &str| {
+            heard.lock().unwrap().push(a.to_string());
+            Ok(String::new())
+        });
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(|| json!({})), act, Box::new(|| {}));
+        o.event("deskpet", &json!({ "on": true, "pet": "aftey", "corner": "bottom-right", "show": show }), 0.0);
+        o.set_state(json!({ "waiting": 2, "quiet": false, "jobs": [
+            { "id": "a1", "name": "deploy", "state": "done", "secs": 60, "ran": 300 },
+            { "id": "b2", "name": "lint", "state": "failed", "secs": 90, "ran": 20 },
+            { "id": "c3", "name": "build", "state": "running", "secs": 60, "ran": 0 },
+        ] }));
+        o
+    }
+
+    /// A finished or failed job's pet stays until the cursor rests on the
+    /// party for 0.8 s; then the app is told which jobs were seen
+    #[test]
+    fn resting_the_cursor_on_the_pet_sees_its_finished_jobs() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut o = pet_overlay("always", heard.clone());
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let mut run = |from: f64, secs: f64, cursor: Option<(f32, f32)>| (1..=(secs * 10.0) as u32).filter(|k| o.frame(None, 0, view, cursor, false, false, from + *k as f64 * 0.1)).count();
+        run(10.0, 1.0, None);
+        // the cursor elsewhere, or only passing over the pet: nothing is seen
+        run(11.0, 2.0, Some((100.0, 100.0)));
+        let on = (560.0, 250.0); // bottom right: 36 px in from the side, 72 up from the bottom
+        run(13.0, 0.5, Some(on));
+        run(13.5, 0.5, Some((100.0, 100.0)));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(heard.lock().unwrap().is_empty(), "seen without a rest");
+        // resting on it: the finished and the failed job are seen, the running one is not
+        assert!(run(14.0, 1.2, Some(on)) >= 3, "nothing drained");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(*heard.lock().unwrap(), vec!["job-seen:a1", "job-seen:b2"]);
+        // once only, even while the app's list still names them
+        run(15.2, 2.0, Some(on));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(heard.lock().unwrap().len(), 2);
+    }
+
+    /// A click on a pet asks the app to open that pet's job; a click
+    /// anywhere else, or on a pet with no job, asks nothing
+    #[test]
+    fn a_click_on_a_pet_opens_its_job() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let mut o = pet_overlay("always", heard.clone());
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        for k in 1..=10 {
+            o.frame(None, 0, view, None, false, false, 10.0 + k as f64 * 0.1);
+        }
+        let click = |o: &mut Overlay, x: f32, y: f32| o.event("click", &json!({ "monitor": 0, "x": x, "y": y }), 11.0);
+        click(&mut o, 100.0, 100.0);
+        // three pets end 36 px in from the right: the last is the running build
+        click(&mut o, 560.0, 250.0);
+        click(&mut o, 1.0e6, 250.0);
+        o.event("click", &json!({ "monitor": 7, "x": 560.0, "y": 250.0 }), 11.0);
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(*heard.lock().unwrap(), vec!["job-open:c3"]);
+    }
+
+    /// Show on hover: nothing until the cursor has been in the pet's corner
+    /// for half a second; gone a second after it leaves
+    #[test]
+    fn shown_on_hover_the_pet_comes_and_goes_with_the_cursor() {
+        let mut o = pet_overlay("hover", Default::default());
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let run = |o: &mut Overlay, from: f64, secs: f64, cursor: Option<(f32, f32)>| (1..=(secs * 10.0) as u32).filter(|k| o.frame(None, 0, view, cursor, false, false, from + *k as f64 * 0.1)).count();
+        assert_eq!(run(&mut o, 10.0, 2.0, None), 0, "drawn with no cursor");
+        assert_eq!(run(&mut o, 12.0, 2.0, Some((100.0, 100.0))), 0, "drawn with the cursor elsewhere");
+        assert!(!o.spots[0].pet.live());
+        assert!(run(&mut o, 14.0, 1.5, Some((620.0, 340.0))) >= 3, "it didn't come");
+        assert!(o.spots[0].pet.live());
+        run(&mut o, 15.5, 3.0, None);
+        assert!(!o.spots[0].pet.live(), "it didn't go");
+        assert_eq!(run(&mut o, 18.5, 2.0, None), 0);
+    }
+
+    /// Show on hover: a job with news (the app says which) wakes the pet with
+    /// no cursor near, and it goes again once the news is over
+    #[test]
+    fn shown_on_hover_the_pet_wakes_for_a_job_with_news() {
+        let mut o = pet_overlay("hover", Default::default());
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let run = |o: &mut Overlay, from: f64, secs: f64| (1..=(secs * 10.0) as u32).filter(|k| o.frame(None, 0, view, None, false, false, from + *k as f64 * 0.1)).count();
+        assert_eq!(run(&mut o, 10.0, 2.0), 0);
+        let jobs = |wake: bool| json!({ "waiting": 0, "quiet": false, "jobs": [{ "id": "c3", "name": "build", "state": "needs", "secs": 5, "ran": 0, "wake": wake }] });
+        o.set_state(jobs(true));
+        assert!(run(&mut o, 12.0, 1.5) >= 3, "it didn't wake");
+        assert!(o.spots[0].pet.live());
+        // seen: still needs you, but no news
+        o.set_state(jobs(false));
+        run(&mut o, 13.5, 3.0);
+        assert!(!o.spots[0].pet.live(), "it didn't go back");
     }
 }

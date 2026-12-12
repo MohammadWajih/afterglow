@@ -6,7 +6,8 @@
 // beside it), "disconnect" takes out exactly those. They run in the
 // background ("async") and fail silently, so Claude Code never waits for
 // AfterGlow nor mentions it when it isn't running. They answer nothing, so
-// they can't allow or block anything Claude does.
+// they can't allow or block anything Claude does. (The other agents'
+// connectors are in agents.rs; the hooks' JSON shape is shared with them.)
 //
 // An event carries the prompt or a tool's output too. Only the fields of
 // `Event` are read; the rest is dropped unread.
@@ -18,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tauri::AppHandle;
 
+use crate::agents::{self, folder};
 use crate::jobs::{self, Report};
 
 /// How our hooks are told apart from others
@@ -74,18 +76,13 @@ fn report_of(e: &Event) -> Option<Report> {
     })
 }
 
-/// The folder's name, from a Windows or Unix path
-fn folder(cwd: &str) -> &str {
-    cwd.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or("")
-}
-
-pub fn handle(app: &AppHandle, e: Event) -> Result<(), String> {
+pub fn handle(app: &AppHandle, e: Event, from: Option<u16>) -> Result<(), String> {
     if !jobs::valid_id(&e.session_id) {
         return Err("no session_id".into());
     }
     if let Some(report) = report_of(&e) {
         let name = jobs::tidy_name(&format!("Claude {}", folder(&e.cwd)));
-        jobs::report(app, &e.session_id, &name, true, report);
+        jobs::report(app, &e.session_id, &name, true, report, from);
     }
     Ok(())
 }
@@ -112,20 +109,7 @@ fn dir() -> Option<PathBuf> {
 }
 
 fn read(file: &PathBuf) -> Result<Value, String> {
-    match fs::read_to_string(file) {
-        Ok(text) if text.trim().is_empty() => Ok(json!({})),
-        Ok(text) => match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
-            Ok(v @ Value::Object(_)) => Ok(v),
-            _ => Err(format!("{} isn't valid JSON, so it was left alone", file.display())),
-        },
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(json!({})),
-        Err(e) => Err(e.to_string()),
-    }
-}
-
-fn is_ours(handler: &Value) -> bool {
-    let said = |v: &Value| v.as_str().is_some_and(|s| s.contains(MARK));
-    said(&handler["command"]) || handler["args"].as_array().is_some_and(|a| a.iter().any(said))
+    agents::read_json(file)
 }
 
 /// The hooks for one event: no shell (args), so quoting can't go wrong
@@ -146,48 +130,16 @@ fn group(event: &str, matcher: &str) -> Value {
 }
 
 /// Take our hooks out, leaving everything else as it was
-fn without(mut settings: Value) -> Value {
-    let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else { return settings };
-    let mut emptied = Vec::new();
-    let mut touched = false;
-    for (event, groups) in hooks.iter_mut() {
-        let Some(groups) = groups.as_array_mut() else { continue };
-        let mut mine = false;
-        groups.retain_mut(|g| {
-            let Some(list) = g.get_mut("hooks").and_then(Value::as_array_mut) else { return true };
-            let before = list.len();
-            list.retain(|h| !is_ours(h));
-            mine |= list.len() != before;
-            !(list.is_empty() && before > 0)
-        });
-        touched |= mine;
-        if mine && groups.is_empty() {
-            emptied.push(event.clone());
-        }
-    }
-    for event in emptied {
-        hooks.shift_remove(&event);
-    }
-    if touched && hooks.is_empty() {
-        settings.as_object_mut().unwrap().shift_remove("hooks");
-    }
-    settings
+fn without(settings: Value) -> Value {
+    agents::grouped_without(settings, MARK)
 }
 
 fn with(settings: Value) -> Result<Value, String> {
-    let mut settings = without(settings);
-    let odd = "its hooks aren't in the usual form, so they were left alone";
-    let hooks = settings.as_object_mut().ok_or(odd)?.entry("hooks").or_insert(json!({})).as_object_mut().ok_or(odd)?;
-    for (event, matcher) in EVENTS {
-        hooks.entry(*event).or_insert(json!([])).as_array_mut().ok_or(odd)?.push(group(event, matcher));
-    }
-    Ok(settings)
+    agents::grouped_with(settings, MARK, EVENTS.iter().map(|(event, matcher)| (*event, group(event, matcher))).collect())
 }
 
 fn connected(settings: &Value) -> bool {
-    settings["hooks"].as_object().is_some_and(|h| {
-        h.values().filter_map(Value::as_array).flatten().filter_map(|g| g["hooks"].as_array()).flatten().any(is_ours)
-    })
+    agents::grouped_connected(settings, MARK)
 }
 
 pub fn status() -> Status {
@@ -225,6 +177,7 @@ fn connect_in(dir: &std::path::Path, on: bool) -> Result<(), String> {
     fs::write(&next, text).map_err(|e| e.to_string())?;
     // (a settings.json that links elsewhere stays a link)
     let target = fs::canonicalize(&file).unwrap_or(file);
+    crate::agents::keep_permissions(&target, &next);
     if let Err(e) = fs::rename(&next, &target) {
         let _ = fs::remove_file(&next);
         return Err(e.to_string());
@@ -283,11 +236,5 @@ mod tests {
         assert_eq!(e(r#"{"hook_event_name":"Stop","background_tasks":[]}"#), Some(Report::Done));
         assert_eq!(e(r#"{"hook_event_name":"Stop","background_tasks":[{"type":"subagent","status":"running"}]}"#), Some(Report::Going));
         assert_eq!(e(r#"{"hook_event_name":"Stop","background_tasks":[{"type":"shell","status":"running"}]}"#), Some(Report::Done));
-    }
-
-    #[test]
-    fn the_folder_names_it() {
-        assert_eq!(folder(r"C:\Users\me\Projects\afterglow"), "afterglow");
-        assert_eq!(folder("/home/me/site/"), "site");
     }
 }

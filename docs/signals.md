@@ -42,7 +42,7 @@ For buttons such as a Stream Deck's: POST to `/command` instead.
 
 ## Jobs
 
-For long work (switch it on in Settings → jobs): POST to `/job` when it starts and when it ends, with the same id.
+For long work (switch it on in Settings → jobs): POST to `/job` when it starts and when it ends, with the same id. Coding agents (Claude Code, Codex, Gemini, Cursor, opencode, Aider) have connectors of their own: [agents.md](agents.md).
 
 ```sh
 curl -X POST http://127.0.0.1:47811/job -d '{"id":"render-1","name":"render","state":"start"}'
@@ -55,3 +55,5 @@ curl -X POST http://127.0.0.1:47811/job -d '{"id":"render-1","name":"render","st
 | `needs` | it's waiting for you (amber) |
 | `done`, `failed` | how it ended (green, red) |
 | `end` | forget it, quietly |
+
+On the screen's edge (while windows hide the desktop) each job has a thin segment of its own, oldest first, so several at once can be told apart. It is drawn in the edge's look (Settings → edge): thread is a hairline, glyphs a row of characters, embers a string of small beads, tide a low wash; none is taller than 17 px. In every look it is dim while it runs, with a soft glint travelling along it every few seconds (so you can see it is working), then amber, red or green, which only breathe. The glint is drawn 15 times a second while it travels and not at all in between, and stays still when the system asks for less motion. Hover a segment and a tag beside the cursor says which job it is ("render · failed"); rest on it for a second and that one segment is dismissed. A finished job's green segment leaves the edge by itself after ten minutes; amber, red and running ones stay as long as they are so. Either way that only clears the edge: the job stays in the waiting-list corner until it's answered or finished, and its segment is back when its state changes. A job gets its segment once it has run as long as "light up after" (shorter work ends quietly), or as soon as it needs you. With more jobs than fit (a segment is never shorter than 120 px), the last segment is dashed and stands for the rest.

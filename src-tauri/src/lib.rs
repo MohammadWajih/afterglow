@@ -26,8 +26,16 @@ pub mod logfile;
 mod apps;
 mod awake;
 mod calendar;
+mod agents;
+mod aider;
 mod claude;
+mod codex;
+mod cursor;
+mod gemini;
+mod opencode;
+mod petpop;
 mod commands;
+mod deskpet;
 mod connectors;
 mod edge;
 mod endpoint;
@@ -69,12 +77,14 @@ pub fn run() {
         .manage(hover::Quiet::default())
         .manage(calendar::Calendar::default())
         .manage(jobs::Jobs::default())
+        .manage(petpop::Pops::default())
         .manage(nowplaying::NowPlaying::default())
         .manage(connectors::Connectors::default())
         // what the Settings window and the wallpapers call
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
             settings::set_wallpaper,
+            settings::set_favourite,
             settings::set_fps,
             settings::set_renderer,
             signals::send_signal,
@@ -88,9 +98,12 @@ pub fn run() {
             extras::set_rotation,
             jobs::jobs_state,
             jobs::set_jobs,
+            jobs::set_job_tell,
             jobs::forget_job,
             jobs::try_job,
             claude::connect_claude,
+            agents::connect_agent,
+            petpop::try_petpop,
             edge::set_edge,
             edge::try_edge,
             hover::hover_state,
@@ -134,6 +147,7 @@ pub fn run() {
             extras::set_clock,
             nowplaying::now_playing_state,
             nowplaying::set_now_playing,
+            deskpet::set_deskpet,
             nowplaying::now_playing_toggle,
             settings::set_theme,
             syswall::set_system_wallpaper,

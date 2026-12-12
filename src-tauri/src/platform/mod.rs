@@ -16,6 +16,12 @@
 //                                windows hiding its desktop?
 //   desktop_at(x, y)             is the desktop itself under the cursor (not a
 //                                window, taskbar, menu bar or Dock)?
+// and, for "click the pet to jump to its terminal" (jump_windows.rs; Windows
+// only for now, the others answer "no"):
+//   main_button_down()           is the main mouse button down?
+//   front_window()               the window in front (0: none)
+//   window_of_peer(port, hint)   the window a report to our endpoint came from
+//   bring_forward(home)          bring that window in front
 // and, in media_windows.rs / media_macos.rs (nowplaying.rs):
 //   media_sessions()             what the players are playing, and sources the
 //                                user may need to allow
@@ -27,9 +33,34 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::*;
 #[cfg(windows)]
+mod jump_windows;
+#[cfg(windows)]
+pub use self::jump_windows::*;
+#[cfg(windows)]
 mod media_windows;
 #[cfg(windows)]
 pub use self::media_windows::*;
+
+/// A job's window: its handle and its process (jobs.rs)
+pub type Home = (isize, u32);
+
+#[cfg(not(windows))]
+mod jump_none {
+    pub fn main_button_down() -> bool {
+        false
+    }
+    pub fn front_window() -> isize {
+        0
+    }
+    pub fn window_of_peer(_port: u16, _hint: &str) -> Option<super::Home> {
+        None
+    }
+    pub fn bring_forward(_home: super::Home) -> bool {
+        false
+    }
+}
+#[cfg(not(windows))]
+pub use self::jump_none::*;
 
 #[cfg(target_os = "macos")]
 mod macos;

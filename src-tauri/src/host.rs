@@ -262,9 +262,9 @@ fn build_walls(app: &AppHandle) -> tauri::Result<()> {
 fn open_native(app: &AppHandle) {
     let host = app.state::<Host>();
     let screens: Vec<(i32, i32, u32, u32, f64)> = host.screens.lock().unwrap().iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect();
-    let (wall, query, fps, echo, clock, hover, now_playing) = {
+    let (wall, query, fps, echo, clock, hover, now_playing, deskpet) = {
         let s = host.settings.lock().unwrap();
-        (s.wallpaper.clone(), s.query(), s.fps, s.echo, s.clock.clone(), s.hover.clone(), s.now_playing.clone())
+        (s.wallpaper.clone(), s.query(), s.fps, s.echo, s.clock.clone(), s.hover.clone(), s.now_playing.clone(), s.deskpet.clone())
     };
     let label = host.walls.lock().unwrap().first().map(|w| w.label.clone()).unwrap_or_default();
     if !crate::nativewall::open(app, &label, &screens, &wall, &query, fps) {
@@ -278,6 +278,7 @@ fn open_native(app: &AppHandle) {
     event("clock", serde_json::to_value(clock));
     event("hover", serde_json::to_value(hover));
     event("nowplaying-prefs", serde_json::to_value(now_playing));
+    event("deskpet", serde_json::to_value(deskpet));
     if let Some(track) = crate::nowplaying::now_playing_state(app.clone()).track {
         event("nowplaying", serde_json::to_value(track));
     }
@@ -331,9 +332,21 @@ fn wake_wall(app: &AppHandle, wall: &Wall) {
 
 fn cursor_loop(app: AppHandle) {
     let mut last: Option<((f64, f64), bool, bool)> = None;
+    let mut was_down = false;
     loop {
         thread::sleep(Duration::from_millis(33));
         let Some(pos) = cursor_now(&app) else { continue };
+        // A click on the bare desktop: the walls take no mouse events, so the
+        // button is watched here (DeskPet: a click on the pet opens its job)
+        let down = platform::main_button_down();
+        let clicked = down && !was_down;
+        was_down = down;
+        if clicked && crate::nativewall::mode() && platform::desktop_at(pos.0, pos.1) {
+            let walls = app.state::<Host>().walls.lock().unwrap().clone();
+            if let Some((monitor, x, y)) = native_at(cfg!(target_os = "macos"), pos, &walls) {
+                crate::nativewall::event("click", serde_json::json!({ "monitor": monitor, "x": x, "y": y }));
+            }
+        }
         // read only when a corner needs it (one cheap call either way)
         let ctrl = app.state::<Host>().settings.lock().unwrap().hover.hold_ctrl && platform::ctrl_held();
         // The wallpaper hears the cursor only where the desktop itself is under
@@ -403,7 +416,7 @@ pub fn emit_to_walls<S: Serialize>(_app: &AppHandle, event: &str, payload: S) {
             // the "echo new messages" switch: its payload is just on or off
             "echo" => crate::nativewall::reaction(&serde_json::json!({ "type": "echo", "on": value })),
             // the corners and OLED care: the same events, the same JSON
-            "clock" | "hover" | "nowplaying" | "nowplaying-prefs" | "oled" => crate::nativewall::event(event, value),
+            "clock" | "hover" | "nowplaying" | "nowplaying-prefs" | "deskpet" | "oled" => crate::nativewall::event(event, value),
             _ => {}
         }
     }

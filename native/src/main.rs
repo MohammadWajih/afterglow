@@ -6,7 +6,9 @@
 //!   afterglow-native --compare a.png b.png     light ratio and mean difference over 32x18 boxes
 //!   afterglow-native --edge-still out.png [look side w h dpr at grey]
 //!                                              an edge strip at a scripted moment, over grey (40)
+//!                                              (--jobs: four jobs' segments; --rest x: the cursor resting on one)
 //!   afterglow-native --edge [look] [side]      edge strips on every monitor, three apps waiting
+//!                                              (--jobs: three jobs instead, two of them running)
 //!                                              (rest the cursor on one: seen)
 //!   afterglow-native --cpu-cost [w h]          CPU time a frame of each CPU wallpaper, headless [--frames N]
 //!   afterglow-native --trails-trial [w h]      an early trial of the black hole trails on the CPU
@@ -60,9 +62,9 @@ fn main() {
         Some("--cpu-cost") => cpu_cost(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames(), args.iter().any(|a| a == "--scene").then_some(scene)),
         Some("--trails-trial") => trails_trial(num(1, 1920.0) as u32, num(2, 1080.0) as u32, frames()),
         Some("--compare") if args.len() >= 3 => compare(&args[1], &args[2]),
-        Some("--edge-still") if args.len() >= 2 => edge_still(&args[1], args.get(2).map_or("thread", String::as_str), args.get(3).map_or("bottom", String::as_str), num(4, 1600.0) as usize, num(5, 130.0) as usize, num(6, 1.0) as f64, num(7, 2500.0) as f64, num(8, 40.0) as u8),
+        Some("--edge-still") if args.len() >= 2 => edge_still(&args[1], args.get(2).map_or("thread", String::as_str), args.get(3).map_or("bottom", String::as_str), num(4, 1600.0) as usize, num(5, 130.0) as usize, num(6, 1.0) as f64, num(7, 2500.0) as f64, num(8, 40.0) as u8, flag("--jobs"), args.iter().position(|a| a == "--rest").and_then(|i| args.get(i + 1)).and_then(|s| s.parse().ok())),
         #[cfg(windows)]
-        Some("--edge") => edge_live(args.get(1).filter(|a| !a.starts_with("--")).map_or("thread", String::as_str), args.get(2).filter(|a| !a.starts_with("--")).map_or("bottom", String::as_str), seconds),
+        Some("--edge") => edge_live(args.get(1).filter(|a| !a.starts_with("--")).map_or("thread", String::as_str), args.get(2).filter(|a| !a.starts_with("--")).map_or("bottom", String::as_str), seconds, flag("--jobs")),
         Some("--still") => still(&args[1], num(2, 1600.0) as u32, num(3, 900.0) as u32, num(4, 30.0), scene, &opts, flag("--demo")),
         Some("--window") => {
             let monitors = vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }];
@@ -488,9 +490,11 @@ fn corners_cpu(frame: &mut Frame, scene: &'static Scene, opts: &Opts) {
 
 /// --edge-still: an edge strip at the scripted moment (edge::sample_still),
 /// laid over dark grey, so both its light and its see-through parts show
-fn edge_still(path: &str, look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64, grey: u8) {
+fn edge_still(path: &str, look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64, grey: u8, jobs: bool, rest: Option<f64>) {
     use afterglow_native::edge;
-    let px = edge::sample_still(look, side, w, h, dpr, at);
+    // (--rest x: the cursor rests x px along a bottom edge, 6 px in)
+    let rest = rest.map(|x| (x, h as f64 / dpr - 6.0));
+    let px = if jobs { edge::sample_jobs_still(look, side, w, h, dpr, at, rest) } else { edge::sample_still(look, side, w, h, dpr, at) };
     let rgba: Vec<u8> = edge::over(&px, [grey; 3]).chunks(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect();
     afterglow_native::headless::save_png(std::path::Path::new(path), w as u32, h as u32, &rgba).unwrap_or_else(|e| fail(&e));
 }
@@ -498,7 +502,7 @@ fn edge_still(path: &str, look: &str, side: &str, w: usize, h: usize, dpr: f64, 
 /// --edge: a strip along `side` of every monitor with three apps waiting, as
 /// the app shows them; rest the cursor on one to mark it seen
 #[cfg(windows)]
-fn edge_live(look: &str, side: &str, seconds: Option<f32>) {
+fn edge_live(look: &str, side: &str, seconds: Option<f32>, jobs: bool) {
     use afterglow_native::edge::{Item, Look};
     use afterglow_native::strips::{self, Strips};
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
@@ -508,7 +512,14 @@ fn edge_live(look: &str, side: &str, seconds: Option<f32>) {
         told.lock().unwrap().push(source);
     });
     let strips = Strips::open(on_seen).unwrap_or_else(|e| fail(&e));
-    let mut items: Vec<Item> = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new() }).collect();
+    let mut items: Vec<Item> = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new(), name: String::new() }).collect();
+    if jobs {
+        // one failed and two at work, as the app sends them (jobs.rs)
+        items = [("drift", "failed", [255, 70, 60]), ("render", "running", [190, 225, 255]), ("notes", "running", [190, 225, 255])]
+            .iter()
+            .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string() })
+            .collect();
+    }
     let mut placed = Vec::new();
     for (i, m) in wall::monitors().iter().enumerate() {
         let deep = (130.0 * m.scale).round() as u32;
@@ -542,7 +553,7 @@ fn edge_live(look: &str, side: &str, seconds: Option<f32>) {
             }
             std::thread::sleep(Duration::from_millis(50));
         }
-        if start.elapsed().as_secs() % 8 == 0 {
+        if start.elapsed().as_secs() % 8 == 0 && !jobs {
             strips.pop(&items[0].source);
         }
         if last_stats.elapsed() >= Duration::from_secs(5) {
@@ -552,9 +563,9 @@ fn edge_live(look: &str, side: &str, seconds: Option<f32>) {
         }
         items.retain(|i| !seen.lock().unwrap().contains(&i.source));
         // seen ones come back after a while, so there's always something to try
-        if items.len() < 3 && start.elapsed().as_secs() % 20 == 0 {
+        if items.len() < 3 && start.elapsed().as_secs() % 20 == 0 && !jobs {
             seen.lock().unwrap().clear();
-            items = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new() }).collect();
+            items = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new(), name: String::new() }).collect();
         }
     }
 }

@@ -168,6 +168,17 @@
               </div>
 
               <!-- the waiting list -->
+              <div class="cn-panel" data-for="pet" hidden>
+                <h4>desk pet</h4>
+                <p class="cn-about">A small ASCII pet that mirrors your jobs: typing while they run, looking up when one needs you. Extra jobs bring guest pets. A finished or failed job keeps its pet for 15 minutes: rest the cursor on the pet to dismiss it sooner. Click a pet to bring its job's window forward. <span id="pet-tells"></span></p>
+                <div class="cn-rows">
+                  <span>pet</span>
+                  <div class="seg" role="group" aria-label="which pet"><button type="button" data-pet="pet" data-v="cat">cat</button><button type="button" data-pet="pet" data-v="duck">duck</button><button type="button" data-pet="pet" data-v="blob">blob</button><button type="button" data-pet="pet" data-v="robot">robot</button><button type="button" data-pet="pet" data-v="aftey">aftey, a glowing orb</button></div>
+                  <span>shows</span>
+                  <div class="seg" role="group" aria-label="when it shows"><button type="button" data-pet="show" data-v="always">always</button><button type="button" data-pet="show" data-v="hover">on hover</button></div>
+                </div>
+                <p class="hint" id="pet-note" role="status"></p>
+              </div>
               <div class="cn-panel" data-for="list" hidden>
                 <h4>waiting list</h4>
                 <p class="cn-about">Everything still lit, in each app's colour, while you rest there.</p>
@@ -340,8 +351,9 @@
               <span>side</span><div class="seg" role="group" aria-label="side"><button type="button" data-set="side" data-v="bottom">bottom</button><button type="button" data-set="side" data-v="top">top</button><button type="button" data-set="side" data-v="left">left</button><button type="button" data-set="side" data-v="right">right</button></div>
               <span>strength</span><div class="seg" role="group" aria-label="strength"><button type="button" data-set="strength" data-v="faint">faint</button><button type="button" data-set="strength" data-v="soft">soft</button><button type="button" data-set="strength" data-v="clear">clear</button></div>
               <span>seen</span><span class="dim">rest the cursor on a light for a moment, like a lantern</span>
+              <span>jobs</span><span class="dim">a thin segment each, drawn in the look you picked (a hairline, a row of characters, a string of beads, a low wash), oldest first; a glint travels along one that is running. A finished one's green leaves after ten minutes; the others stay. Hover one to read which job it is; rest a second on it to dismiss just that one. It stays in the waiting list.</span>
             </div>
-            <p class="hint"><button type="button" id="edge-try">try it</button> <span class="dim">three apps waiting, for ten seconds</span></p>
+            <p class="hint"><button type="button" id="edge-try">try it</button> <span class="dim">three apps waiting and four sample jobs, for ten seconds</span></p>
             </div>
           </div>
           <h3 class="sub">tray icon</h3>
@@ -371,16 +383,34 @@
               <span>light up after</span><div><select id="jobs-after"><option value="0">any time at all</option><option value="10">10 seconds or more</option><option value="30">30 seconds or more</option><option value="120">2 minutes or more</option></select></div>
               <span>while running</span><label><input type="checkbox" id="jobs-awake" /> keep the computer awake</label>
             </div>
+            <div id="jobs-tell-block">
+            <h3 class="sub">how a job tells you</h3>
+            <p class="dim hint">While windows hide the desktop.</p>
+            <div class="seg" role="group" aria-label="how a job tells you" id="jobs-tell"><button type="button" data-tell="edge">edge glow</button><button type="button" data-tell="pet">desk pet</button><button type="button" data-tell="both">both</button></div>
+            <p class="dim hint" id="jobs-tell-hint"></p>
+            <p class="hint"><button type="button" class="small" id="jobs-tell-try">try it</button></p>
+            </div>
+            <div id="jobs-pet-block" hidden>
+            <h3 class="sub">desk pet</h3>
+            <p class="dim hint">A small ASCII pet in a corner of the desktop that mirrors your jobs: typing while they run, looking up when one needs you. It is one of the things a corner can hold: <a href="#corners">put it in a corner</a>.</p>
+            </div>
             </div>
             <div class="col">
 
             <h3 class="sub">connect your tools</h3>
             <div class="app-list">
               <div class="conn-row"><b>Claude Code</b> <span class="dim" id="jobs-claude-state" role="status"></span> <button type="button" id="jobs-claude">connect</button></div>
+              <!-- Codex, Gemini, Cursor, opencode, Aider (agents.rs): filled by jobspage.js -->
+              <div id="jobs-agents"></div>
             </div>
             <details class="advanced">
               <summary>what connecting Claude Code does</summary>
               <p class="dim hint">It adds hooks to ~/.claude/settings.json, beside any you have, and keeps a copy of the file. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
+            </details>
+            <details class="advanced">
+              <summary>what connecting the other agents does</summary>
+              <div id="jobs-agents-about"></div>
+              <p class="dim hint">Each change sits beside your own settings, with a copy of the file as it was kept next to it (.before-afterglow), and disconnect takes out exactly what was added. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
             </details>
             <details class="advanced">
               <summary>terminal: light up any command (aglow)</summary>

@@ -494,10 +494,13 @@ pub fn set_now_playing(app: AppHandle, prefs: Prefs) -> Result<(), String> {
         }
         let prefs = prefs.tidy(&s.clock.corner);
         s.now_playing = prefs.clone();
+        // DeskPet makes room for the card
+        crate::deskpet::keep_clear(&mut s);
         (prefs, s.clone())
     };
     settings::save(&app, &snapshot);
     host::emit_to_walls(&app, "nowplaying-prefs", prefs);
+    crate::deskpet::emit(&app);
     nudge(&app);
     Ok(())
 }

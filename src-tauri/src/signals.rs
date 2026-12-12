@@ -85,7 +85,7 @@ pub struct Lantern {
 /// No keyboard or mouse input for this long counts as away (the
 /// AFTERGLOW_AWAY_SECS environment variable overrides it, for testing)
 const AWAY_SECS: f64 = 120.0;
-fn away_secs() -> f64 {
+pub fn away_secs() -> f64 {
     std::env::var("AFTERGLOW_AWAY_SECS").ok().and_then(|v| v.parse().ok()).unwrap_or(AWAY_SECS)
 }
 /// At most this many held reactions are replayed

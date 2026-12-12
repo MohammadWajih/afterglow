@@ -4,6 +4,10 @@
 //! (src/wallpapers/edgelight.js, still used by Settings' previews) and kept
 //! the same: same numbers, same order, same timing.
 //!
+//! That is for apps. Jobs (an item with a `kind`) aren't pools of light but
+//! thin segments, one each, with a tag at the cursor, drawn in the same
+//! look: edgejobs.rs.
+//!
 //! Platform-neutral: it draws into a premultiplied BGRA buffer (what a
 //! layered window on Windows takes as it is). The strip windows themselves
 //! are `strips` (strips.rs on Windows).
@@ -21,12 +25,17 @@ use std::cell::Cell;
 use std::f64::consts::PI;
 
 const PLACES: [f64; 11] = [0.5, 0.36, 0.64, 0.22, 0.78, 0.43, 0.57, 0.29, 0.71, 0.15, 0.85];
-const RAMP: &[u8] = b" .:-=+*#%@";
+pub(crate) const RAMP: &[u8] = b" .:-=+*#%@";
 /// Seconds of resting the cursor on a light: seen
 const DWELL: f64 = 0.8;
 /// Frame intervals, ms: moving, and only breathing (the web's 30 and 12 fps)
 const BUSY_MS: f64 = 1000.0 / 30.0;
 const CALM_MS: f64 = 1000.0 / 12.0;
+/// How far in from the edge the cursor can show something (a segment's
+/// reach and its tag), CSS px
+const BAND: f64 = 64.0;
+/// and while a running job's glint travels (edgejobs.rs): soft and slow, so 15 fps
+const GLINT_MS: f64 = 1000.0 / 15.0;
 /// The glyphs look's font size, CSS px
 const GLYPH_PX: f32 = 11.0;
 /// Steps in the light pools' table (by distance squared)
@@ -39,9 +48,11 @@ pub const LOOKS: &[&str] = &["thread", "glyphs", "embers", "tide"];
 pub struct Item {
     pub source: String,
     pub colour: [u8; 3],
-    /// jobs: "running" (one dim light that drifts), "done" (a sweep along the
-    /// whole edge first), "needs", "failed"; apps: ""
+    /// jobs: "running", "needs", "failed", "done" (each a segment of its
+    /// own, edgejobs.rs, in the order given); apps: ""
     pub kind: String,
+    /// jobs: what the tag at the cursor calls it
+    pub name: String,
 }
 
 /// What a strip is told, every second or so
@@ -65,8 +76,6 @@ struct Light {
     col: [f64; 3],
     to: [f64; 3],
     home: f64,
-    kind: String,
-    sweep: f64,
     amp: f64,
     pop: f64,
     drain: f64,
@@ -94,6 +103,8 @@ pub struct Canvas<'a> {
 pub struct Lights {
     cfg: Look,
     lights: Vec<Light>,
+    /// the jobs' segments
+    jobs: crate::edgejobs::Segs,
     /// CSS px, set by each frame
     w: f64,
     h: f64,
@@ -122,7 +133,7 @@ fn union(a: [usize; 4], b: [usize; 4]) -> [usize; 4] {
 
 impl Lights {
     pub fn new(still: bool) -> Lights {
-        Lights { cfg: Look::default(), lights: Vec::new(), w: 0.0, h: 0.0, mouse: None, shown: 0.0, last: 0.0, next: None, on: true, still, glyphs: None, drawn: Cell::new(EMPTY), last_box: EMPTY, dirty: EMPTY, size: (0, 0) }
+        Lights { cfg: Look::default(), lights: Vec::new(), jobs: Default::default(), w: 0.0, h: 0.0, mouse: None, shown: 0.0, last: 0.0, next: None, on: true, still, glyphs: None, drawn: Cell::new(EMPTY), last_box: EMPTY, dirty: EMPTY, size: (0, 0) }
     }
 
     /// When the next frame is wanted, ms (None: nothing to draw until told something)
@@ -165,31 +176,26 @@ impl Lights {
     }
 
     fn place(&self) -> f64 {
-        let free = PLACES.iter().find(|&&p| !self.lights.iter().any(|l| l.home == p && !l.gone && l.kind != "running"));
+        let free = PLACES.iter().find(|&&p| !self.lights.iter().any(|l| l.home == p && !l.gone));
         free.copied().unwrap_or_else(|| 0.08 + 0.84 * ((self.lights.len() as f64 * 0.618) % 1.0))
     }
 
     pub fn set(&mut self, next: Look, now: f64) {
         self.cfg = next;
-        let still = self.still;
-        let sweep_for = |kind: &str| if kind == "done" && !still { 0.0 } else { 1.0 };
-        for item in self.cfg.items.clone() {
+        // jobs are segments (edgejobs.rs), apps are lights
+        let (jobs, apps): (Vec<Item>, Vec<Item>) = self.cfg.items.iter().cloned().partition(|i| !i.kind.is_empty());
+        self.jobs.set(&jobs);
+        for item in &apps {
             let to = item.colour.map(f64::from);
             if let Some(l) = self.lights.iter_mut().find(|l| l.source == item.source && !l.gone) {
                 l.to = to;
-                if l.kind != item.kind {
-                    l.kind = item.kind.clone();
-                    l.pop = 1.0;
-                    l.sweep = sweep_for(&l.kind);
-                }
             } else {
-                let home = if item.kind == "running" { 0.5 } else { self.place() };
-                let sweep = sweep_for(&item.kind);
-                self.lights.push(Light { source: item.source, col: to, to, home, kind: item.kind, sweep, amp: 0.0, pop: 1.0, drain: 0.0, away: false, gone: false });
+                let home = self.place();
+                self.lights.push(Light { source: item.source.clone(), col: to, to, home, amp: 0.0, pop: 1.0, drain: 0.0, away: false, gone: false });
             }
         }
         for l in &mut self.lights {
-            if !self.cfg.items.iter().any(|i| i.source == l.source) {
+            if !apps.iter().any(|i| i.source == l.source) {
                 l.gone = true;
             }
         }
@@ -202,12 +208,18 @@ impl Lights {
                 l.pop = 1.0;
             }
         }
+        self.jobs.pop(source);
         self.kick(now);
     }
 
     pub fn cursor(&mut self, at: Option<(f64, f64)>, now: f64) {
+        // (also when it leaves: what it lit, a tag, is drawn out)
+        let here = at.is_some() || self.mouse.is_some();
+        // by the edge, now or just before: a tag may come or go. Further in,
+        // a cursor moving about doesn't cut short the wait between two glints.
+        let close = at.is_some_and(|p| self.inward(p) < BAND) || self.mouse.is_some_and(|p| self.inward(p) < BAND);
         self.mouse = at;
-        if at.is_some() && self.shown > 0.01 {
+        if here && self.shown > 0.01 && (close || self.next.is_none()) {
             self.kick(now);
         }
     }
@@ -220,11 +232,28 @@ impl Lights {
         }
     }
 
+    /// How far in from the edge a point of the strip is (CSS px)
+    fn inward(&self, (x, y): (f64, f64)) -> f64 {
+        match self.cfg.side.as_str() {
+            "bottom" => self.h - y,
+            "top" => y,
+            "left" => x,
+            _ => self.w - x,
+        }
+    }
+
+    /// Something changed: draw now. A frame that's due soon anyway is left
+    /// where it is; the long wait between two glints is cut short (a tag
+    /// shows at once, a job's new state doesn't wait for the next glint).
     fn kick(&mut self, now: f64) {
-        if self.next.is_some() || !self.on {
+        if !self.on {
             return;
         }
-        self.last = now;
+        match self.next {
+            Some(due) if due <= now + CALM_MS => return,
+            Some(_) => {}
+            None => self.last = now,
+        }
         self.next = Some(now);
     }
 
@@ -253,11 +282,9 @@ impl Lights {
             l.amp += (goal - l.amp) * (dt * if l.gone { 3.0 } else { 2.2 }).min(1.0);
             l.pop *= (-dt / 1.6).exp();
             // a slow wander of a few px, kind to OLED screens
-            let runs = l.kind == "running";
-            let drift = if runs && !still { -0.42 * (now / 1000.0 * (PI * 2.0 / 24.0)).cos() } else { 0.0 };
-            let u = (l.home + drift) * span + if still { 0.0 } else { (now / 47000.0 + l.home * 20.0).sin() * 8.0 };
+            let u = l.home * span + if still { 0.0 } else { (now / 47000.0 + l.home * 20.0).sin() * 8.0 };
             let mut over = false;
-            if let (Some((mx, my)), false) = (mouse, runs) {
+            if let Some((mx, my)) = mouse {
                 let (x, y) = self.xy(u, 0.0);
                 let (dx, dy) = ((mx - x).abs(), (my - y).abs());
                 over = (if flat { dx } else { dy }) < 45.0 && (if flat { dy } else { dx }) < 22.0;
@@ -273,19 +300,21 @@ impl Lights {
                 seen.push(l.source.clone());
             }
             let breathe = if still { 0.6 } else { 0.6 + 0.16 * (now / 1000.0 * (PI * 2.0 / 6.0) + l.home * 9.0).sin() };
-            let a = l.amp * shown * power * (if runs { 0.34 } else { breathe + l.pop * 0.7 }) * (1.0 - l.drain * 0.85);
+            let a = l.amp * shown * power * (breathe + l.pop * 0.7) * (1.0 - l.drain * 0.85);
             busy |= l.pop > 0.05 || looking || l.drain > 0.0 || (l.amp - if l.gone { 0.0 } else { 1.0 }).abs() > 0.03;
             if a > 0.003 {
-                list.push(Lit { u, a, pop: if runs { 0.0 } else { l.pop }, col: l.col });
-            }
-            if l.sweep < 1.0 && showing {
-                l.sweep = (l.sweep + dt / 1.8).min(1.0);
-                busy = true;
-                list.push(Lit { u: l.sweep * span, a: (PI * l.sweep).sin() * shown * power, pop: 0.3, col: l.col });
+                list.push(Lit { u, a, pop: l.pop, col: l.col });
             }
         }
         lights.retain(|l| !(l.gone && l.amp < 0.01));
         self.lights = lights;
+        // the jobs' segments: where they are, what the cursor rests on
+        let side = self.cfg.side.clone();
+        let edge = crate::edgejobs::Frame { side: &side, w: self.w, h: self.h };
+        let mut step = self.jobs.step(dt, now, &edge, mouse, showing, still);
+        seen.extend(std::mem::take(&mut step.seen));
+        busy |= step.busy;
+        let glint = step.glint;
 
         // clear what the last frame drew (all of it, the first time)
         if self.size != (c.w, c.h) {
@@ -317,19 +346,27 @@ impl Lights {
             }
         }
 
-        let drawn = self.drawn.get();
+        // the segments, in the same look, and the tag at the cursor, over the lights
+        if self.cfg.look == "glyphs" && self.glyphs.as_ref().is_none_or(|g| g.dpr != c.dpr) {
+            self.glyphs = Some(Glyphs::new(c.dpr));
+        }
+        let over = self.jobs.draw(c, &edge, &self.cfg.look, self.glyphs.as_ref(), shown * power, shown, now, mouse, still);
+        let drawn = union(self.drawn.get(), over);
         self.dirty = union(self.last_box, drawn);
         self.last_box = drawn;
 
         // nothing to see: stop until something changes
-        if !self.on || (!self.cfg.shown && self.shown < 0.01) || (self.lights.is_empty() && self.cfg.items.is_empty()) {
+        if !self.on || (!self.cfg.shown && self.shown < 0.01) || (self.lights.is_empty() && self.jobs.is_empty() && self.cfg.items.is_empty()) {
             return seen;
         }
         busy |= (self.shown - target).abs() > 0.03;
         if still && !busy {
             return seen;
         }
-        self.next = Some(now + if busy { BUSY_MS } else { CALM_MS });
+        // only jobs at work on the edge, between two glints: nothing moves
+        // until the next one sets off
+        let waits = !busy && !glint && !step.alive && self.lights.is_empty();
+        self.next = if waits { step.wake } else { Some(now + if busy { BUSY_MS } else if glint { GLINT_MS } else { CALM_MS }) };
         seen
     }
 
@@ -463,12 +500,12 @@ impl Lights {
 }
 
 /// Mostly white, a touch of the light's colour: the bright core
-fn white(c: [f64; 3]) -> [f64; 3] {
+pub(crate) fn white(c: [f64; 3]) -> [f64; 3] {
     c.map(|k| k + (255.0 - k) * 0.85)
 }
 
 /// The glyphs look's characters, JetBrains Mono at 11 CSS px
-struct Glyphs {
+pub(crate) struct Glyphs {
     dpr: f64,
     /// per RAMP character: coverage, its size, and where it sits from the
     /// pen (left, from the baseline up to its top)
@@ -481,7 +518,7 @@ struct Glyphs {
 }
 
 impl Glyphs {
-    fn new(dpr: f64) -> Glyphs {
+    pub(crate) fn new(dpr: f64) -> Glyphs {
         let font = fontdue::Font::from_bytes(crate::gpu::FONT_REGULAR, fontdue::FontSettings::default()).expect("the bundled font");
         let size = GLYPH_PX * dpr as f32;
         let masks = RAMP
@@ -501,7 +538,7 @@ impl Glyphs {
     }
 
     /// `ch` centred on (x, y) CSS px, drawn over what's there (source-over)
-    fn draw(&self, c: &mut Canvas, ch: u8, x: f64, y: f64, ink: [f64; 3], alpha: f64) {
+    pub(crate) fn draw(&self, c: &mut Canvas, ch: u8, x: f64, y: f64, ink: [f64; 3], alpha: f64) {
         let Some(k) = RAMP.iter().position(|&g| g == ch) else { return };
         let (mask, w, h, left, top) = &self.masks[k];
         let pen_x = (x * self.dpr) as f32 - self.advance / 2.0;
@@ -572,7 +609,7 @@ pub fn over(bgra: &[u8], under: [u8; 3]) -> Vec<u8> {
 pub fn sample_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64) -> Vec<u8> {
     let items = [("a", [37, 211, 102]), ("b", [224, 30, 90]), ("c", [66, 133, 244])]
         .iter()
-        .map(|(s, c)| Item { source: s.to_string(), colour: *c, kind: String::new() })
+        .map(|(s, c)| Item { source: s.to_string(), colour: *c, kind: String::new(), name: String::new() })
         .collect();
     let mut px = vec![0u8; w * h * 4];
     let mut l = Lights::new(false);
@@ -595,12 +632,41 @@ pub fn sample_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f6
     }
     px
 }
+
+/// The same for jobs: four at once (one failed, one at work, one that needs
+/// you, one done), frames at 30 fps, the picture at `at` ms. `rest`: the
+/// cursor comes to rest there (CSS px in the strip) 700 ms before the picture.
+pub fn sample_jobs_still(look: &str, side: &str, w: usize, h: usize, dpr: f64, at: f64, rest: Option<(f64, f64)>) -> Vec<u8> {
+    let items = [("drift", "failed", [0xff, 0x46, 0x3c]), ("render", "running", [0xbe, 0xe1, 0xff]), ("notes", "needs", [0xff, 0xb4, 0x32]), ("build", "done", [0x33, 0xff, 0x99])]
+        .iter()
+        .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string() })
+        .collect();
+    let mut px = vec![0u8; w * h * 4];
+    let mut l = Lights::new(false);
+    l.set(Look { items, shown: true, look: look.into(), side: side.into(), strength: "soft".into() }, 0.0);
+    let mut i = 0;
+    loop {
+        let t = i as f64 * 1000.0 / 30.0;
+        if t > at + 0.001 {
+            break;
+        }
+        if t >= at - 700.0 {
+            l.cursor(rest, t);
+        }
+        if l.due().is_some_and(|d| d <= t + 1.0) {
+            l.frame(t, &mut Canvas { px: &mut px, w, h, dpr });
+        }
+        i += 1;
+    }
+    px
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn item(s: &str, kind: &str) -> Item {
-        Item { source: s.into(), colour: [37, 211, 102], kind: kind.into() }
+        Item { source: s.into(), colour: [37, 211, 102], kind: kind.into(), name: s.into() }
     }
     fn look(items: Vec<Item>, shown: bool, which: &str) -> Look {
         Look { items, shown, look: which.into(), ..Look::default() }
@@ -690,5 +756,73 @@ mod tests {
         l.set(look(vec![item("a", ""), item("b", ""), item("c", "")], true, "thread"), 0.0);
         let homes: Vec<f64> = l.lights.iter().map(|l| l.home).collect();
         assert_eq!(homes, vec![0.5, 0.36, 0.64]);
+    }
+
+    #[test]
+    fn jobs_at_work_ask_for_no_frames_between_two_glints() {
+        let job = |name: &str, kind: &str| Item { source: format!("job:{name}"), colour: [190, 225, 255], kind: kind.into(), name: name.into() };
+        // the gaps between frames over 9 s, drawing exactly when asked to
+        let gaps = |items: Vec<Item>, which: &str| {
+            let (w, h) = (1000usize, 130usize);
+            let mut px = vec![0u8; w * h * 4];
+            let mut l = Lights::new(false);
+            l.set(look(items, true, which), 0.0);
+            let (mut t, mut gaps) = (0.0, Vec::new());
+            while let Some(due) = l.due() {
+                if due > 15000.0 {
+                    break;
+                }
+                // (once it has settled in: a new segment swells for some seconds)
+                if due > 6000.0 {
+                    gaps.push(due - t);
+                }
+                t = due;
+                l.frame(t, &mut Canvas { px: &mut px, w, h, dpr: 1.0 });
+            }
+            gaps
+        };
+        for which in LOOKS {
+            let at_work = gaps(vec![job("render", "running")], which);
+            assert!(at_work.iter().any(|&g| g > 1900.0), "{which}: it waits out the time between two glints");
+            assert!(at_work.iter().filter(|&&g| g < 100.0).count() > 20, "{which}: and draws while one travels");
+            // (a glint is drawn at 15 fps; one wait of 2 s saves 30 of those)
+            assert!(at_work.len() <= 9 * 15 - 25, "{which}: {} frames in 9 s", at_work.len());
+            // a lit one breathes: frames all the while
+            let lit = gaps(vec![job("render", "running"), job("drift", "failed")], which);
+            assert!(lit.iter().all(|&g| g < 100.0), "{which}");
+        }
+    }
+
+    /// Between two glints nothing is drawn for 2 s: a cursor that comes to the
+    /// edge, or a job's new state, must not wait that out
+    #[test]
+    fn the_wait_between_glints_ends_when_something_changes() {
+        let job = |kind: &str| Item { source: "job:render".into(), colour: [190, 225, 255], kind: kind.into(), name: "render".into() };
+        let (w, h) = (1000usize, 130usize);
+        let mut px = vec![0u8; w * h * 4];
+        let mut l = Lights::new(false);
+        l.set(look(vec![job("running")], true, "thread"), 0.0);
+        // draw as asked until it waits out a rest between glints
+        let mut t = 0.0;
+        let mut rest = |l: &mut Lights, px: &mut Vec<u8>, from: f64| loop {
+            let due = l.due().unwrap();
+            if due - t > 1500.0 && t > from + 6000.0 {
+                return t;
+            }
+            t = due;
+            l.frame(t, &mut Canvas { px, w, h, dpr: 1.0 });
+        };
+        let at = rest(&mut l, &mut px, 0.0);
+        // a cursor moving about far from the edge: still waiting
+        l.cursor(Some((500.0, 20.0)), at + 50.0);
+        assert!(l.due().unwrap() > at + 1500.0);
+        // onto the segment: a frame at once (its tag)
+        l.cursor(Some((500.0, 126.0)), at + 100.0);
+        assert!(l.due().unwrap() <= at + 100.0);
+        l.cursor(None, at + 120.0);
+        let at = rest(&mut l, &mut px, at);
+        // the job fails: shown at once
+        l.set(look(vec![job("failed")], true, "thread"), at + 50.0);
+        assert!(l.due().unwrap() <= at + 50.0);
     }
 }

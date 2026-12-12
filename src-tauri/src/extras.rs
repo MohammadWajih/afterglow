@@ -317,10 +317,13 @@ pub fn set_clock(app: AppHandle, clock: Clock) -> Result<(), String> {
             return Err("now playing is in that corner".into());
         }
         s.clock = clock.clone();
+        // DeskPet makes room for the clock
+        crate::deskpet::keep_clear(&mut s);
         s.clone()
     };
     settings::save(&app, &snapshot);
     crate::host::emit_to_walls(&app, "clock", clock);
+    crate::deskpet::emit(&app);
     Ok(())
 }
 

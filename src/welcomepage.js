@@ -2,9 +2,10 @@
 // time AfterGlow starts after installing, Settings opens here (tray.rs
 // show_settings_on, lib.rs). Five steps, each one optional:
 //   welcome     what AfterGlow is
-//   wallpaper   six to start with, live; a click shows it at once
+//   wallpaper   nine to start with (3 by 3), live; a click shows it at once
 //   your apps   switch on the notification listener (or the Dock on a Mac)
-//               and wait for a real message to check it works
+//               and send a test message to check it works (the simulator,
+//               signals.rs send_signal); a real message heard ticks it too
 //   corners     the clock, what's waiting and quiet, and "only with Ctrl"
 //   done        where the tray icon is, and start at login
 // "skip setup" jumps to the last step. Finishing marks the setup done and
@@ -21,7 +22,9 @@ const markSvg = sidebarSvg.replace(/ag-(fade|glow)/g, "wl-ag-$1");
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 const STEPS = ["welcome", "wallpaper", "your apps", "corners", "done"];
-const STARTERS = ["jellyfish", "big-jellyfish", "clock", "silk", "sakura", "constellation"];
+// The picks (owner, 2026-12-12): exactly these nine, three by three, and no
+// grid of all of them here. Never radar or the black hole in picks.
+const STARTERS = ["jellyfish", "shimmer", "planet", "drape", "worldmap", "clock", "circuit", "pond", "ink"];
 const LISTENER_NAMES = { notifications: "Windows notifications", dock: "Dock badges" };
 const KEY = /Mac/.test(navigator.userAgent) ? "Control" : "Ctrl";
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -31,7 +34,7 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&l
 export function startWelcome({ invoke, pics = null, query = () => "", choose, settings, done }) {
   const page = $("#page-welcome");
   const body = $("#wl-body");
-  const S = { step: 0, listener: null, listenedAt: 0, heard: "", corners: { clock: true, list: true, quiet: true }, ctrl: false, login: true };
+  const S = { step: 0, listener: null, listenedAt: 0, heard: "", tested: false, testNote: "", corners: { clock: true, list: true, quiet: true }, ctrl: false, login: true };
   let poll = 0;
 
   function paint() {
@@ -41,6 +44,7 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     $("#wl-next").textContent = S.step === 0 ? "start" : S.step === STEPS.length - 1 ? "done" : S.step === 2 && !S.listener?.on ? "not now" : "next";
     $("#cmd").textContent = `setup ${STEPS[S.step].replace(" ", "-")}`;
     clearInterval(poll);
+    S.appsHtml = ""; // another step's page is in the body now
     pics?.stop(); // a live tile goes with the step
     if (S.step === 0) body.innerHTML = welcome();
     if (S.step === 1) wallpaper();
@@ -88,7 +92,7 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     }
   }
 
-  // ---- your apps: the notification listener, and a real message to check ----
+  // ---- your apps: the notification listener, and a test message to check ----
   async function loadListener() {
     const list = await invoke("connectors_state").catch(() => []);
     S.listener = list.find((c) => c.id === "notifications" || c.id === "dock") ?? null;
@@ -111,21 +115,44 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
     const l = S.listener;
     $("#wl-next").textContent = l?.on ? "next" : "not now";
     if (!l) {
+      S.appsHtml = "";
       body.innerHTML = `<h2>Let your apps light it up</h2><p class="wl-lede">This computer can't share its notifications with AfterGlow. Gmail, Outlook, Steam and Spotify can still light it up: connect them later on the apps page.</p>`;
       return;
     }
     const name = LISTENER_NAMES[l.id] ?? l.name;
     const working = l.on && l.status?.state === "ok";
     const problem = l.on && !working && l.status?.state && l.status.state !== "off" ? l.status.text : "";
-    body.innerHTML = `<h2>Let your apps light it up</h2>
+    // (every 2 s from the poll: only put in when it changed, so a button
+    // keeps the keyboard's focus and a click isn't lost half way)
+    const html = `<h2>Let your apps light it up</h2>
       <p class="wl-lede">AfterGlow sees which app has a message and how many, never what it says.</p>
       <div class="status-line" id="wl-listen" data-state="${working ? "on" : problem ? "warn" : "off"}">
         <span class="sl-dot"></span>
         <div class="sl-what"><b>${l.on ? (working ? `Listening to ${esc(name)}` : "Starting…") : "Not listening"}</b><span>${l.on ? esc(problem || (working ? "it lights up when an app gets a message" : "")) : `click to turn it on${l.id === "dock" ? "; macOS asks for Accessibility once" : "; Windows asks you once"}`}</span></div>
         <button type="button" class="sl-switch" role="switch" aria-checked="${l.on}"><span class="sw-word">${l.on ? "on" : "off"}</span></button>
       </div>
-      ${working ? `<p class="wl-check"><span class="${S.heard ? "ok" : ""}">${S.heard ? "[x]" : "[>]"}</span> ${S.heard ? `a message from <b>${esc(S.heard)}</b> was heard: it works` : `send yourself a message in any app to check it works <span class="dim">· listening…</span>`}</p>` : ""}
+      ${working ? check() : ""}
       ${S.heard ? `<p class="dim">Apps appear in Settings → apps the first time they notify you; untick any you don't want lighting up.</p>` : ""}`;
+    if (html !== S.appsHtml) body.innerHTML = S.appsHtml = html;
+  }
+
+  // The check: the built-in test message (a pulse on the wallpaper, nothing
+  // left waiting); a real message heard while this step shows ticks it too.
+  const check = () => {
+    const done = S.heard || S.tested;
+    const said = S.heard ? `a message from <b>${esc(S.heard)}</b> was heard: it works` : S.tested ? "test message sent: your wallpaper lights up for a moment (when it's hidden or paused, as soon as it shows)" : "check it works: send a test message and watch your wallpaper";
+    return `<p class="wl-check"><span class="${done ? "ok" : ""}">${done ? "[x]" : "[>]"}</span> ${said}</p>
+      <p class="wl-test"><button type="button" id="wl-test">${S.tested ? "send another" : "send a test message"}</button> <span class="dim" role="status">${esc(S.testNote || (done ? "" : "or wait for a real one: it counts too"))}</span></p>`;
+  };
+  async function test() {
+    try {
+      await invoke("send_signal", { signal: { source: "simulator", kind: "new", linger: false } });
+      S.tested = true;
+      S.testNote = "";
+    } catch (e) {
+      S.testNote = String(e);
+    }
+    if (S.step === 2) paintApps();
   }
 
   // ---- corners ----
@@ -193,11 +220,13 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
       }
       return;
     }
+    if (e.target.closest("#wl-test")) return test();
     // the switch (a click anywhere on its box reaches it through main.js)
     if (e.target.closest("#wl-listen .sl-switch") && S.listener) {
       const on = !S.listener.on;
       if (on) S.listenedAt = Date.now();
       S.heard = "";
+      S.tested = false;
       await invoke("set_connector", { id: S.listener.id, on }).catch(() => {});
       await loadListener();
       return paintApps();
@@ -215,6 +244,9 @@ export function startWelcome({ invoke, pics = null, query = () => "", choose, se
   return {
     show() {
       S.step = 0;
+      S.heard = "";
+      S.tested = false;
+      S.testNote = "";
       paint();
     },
     leave() {

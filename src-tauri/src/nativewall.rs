@@ -255,8 +255,9 @@ mod imp {
         }
     }
 
-    pub fn cursor(at: Option<(usize, f32, f32)>, ctrl: bool) {
-        send(Msg::Cursor(at, ctrl));
+    /// `icon`: the cursor is on a desktop icon (the hover corners ignore it there)
+    pub fn cursor(at: Option<(usize, f32, f32)>, ctrl: bool, icon: bool) {
+        send(Msg::Cursor(at, ctrl, icon));
     }
 
     /// One of the app's events for the corners and OLED care: "clock", "hover", "nowplaying", "nowplaying-prefs", "oled"
@@ -316,7 +317,7 @@ mod imp {
     pub fn event(_name: &str, _value: serde_json::Value) {}
     pub fn close() {}
     pub fn reaction(_value: &serde_json::Value) {}
-    pub fn cursor(_at: Option<(usize, f32, f32)>, _ctrl: bool) {}
+    pub fn cursor(_at: Option<(usize, f32, f32)>, _ctrl: bool, _icon: bool) {}
     pub fn paused(_flags: Vec<bool>) {}
     pub fn scene(_wall: &str, _query: &str, _fps: u32) -> bool {
         true

@@ -626,6 +626,37 @@ pub fn desktop_at(x: f64, y: f64) -> bool {
     }
 }
 
+/// Is one of the desktop's icons under this point (physical px)? The icons
+/// are a list in Explorer's own window, which counts as the desktop
+/// (`desktop_at`), so the list is asked through accessibility what is at the
+/// point: an icon is one of its items, the empty desktop is the list
+/// itself. False when it can't be asked.
+pub fn desktop_icon_at(x: f64, y: f64) -> bool {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
+    use windows::Win32::System::Variant::{VARIANT, VT_I4};
+    use windows::Win32::UI::Accessibility::{AccessibleObjectFromPoint, IAccessible, ROLE_SYSTEM_LISTITEM};
+
+    // accessibility answers through COM: once for each thread that asks
+    thread_local! {
+        static COM: () = unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        };
+    }
+    COM.with(|_| {});
+    unsafe {
+        let mut found: Option<IAccessible> = None;
+        let mut child = VARIANT::default();
+        if AccessibleObjectFromPoint(POINT { x: x.round() as i32, y: y.round() as i32 }, &mut found, &mut child).is_err() {
+            return false;
+        }
+        let Some(found) = found else { return false };
+        let Ok(role) = found.get_accRole(&child) else { return false };
+        let role = &role.Anonymous.Anonymous;
+        role.vt == VT_I4 && role.Anonymous.lVal as u32 == ROLE_SYSTEM_LISTITEM
+    }
+}
+
 // ---- keep awake (awake.rs) ----
 
 /// Keep the computer (and the screen) from going to sleep, or let it. Windows
@@ -734,6 +765,34 @@ mod tests {
         let status = unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some(&mut state as *mut u32 as *mut c_void), 4) };
         assert_eq!(status.0, 0);
         (state & 1 != 0, state & 2 != 0)
+    }
+
+    /// On this PC: `cargo test --lib live_desktop_icon_at -- --ignored --nocapture`
+    /// Says whether the cursor is on a desktop icon right now, and how long
+    /// asking takes (put the cursor on an icon, then on empty desktop).
+    #[test]
+    #[ignore]
+    fn live_desktop_icon_at() {
+        use windows::Win32::Foundation::POINT;
+        use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT::default();
+        unsafe { GetCursorPos(&mut p).unwrap() };
+        let (x, y) = (p.x as f64, p.y as f64);
+        let t = std::time::Instant::now();
+        let mut icon = false;
+        for _ in 0..100 {
+            icon = desktop_icon_at(x, y);
+        }
+        println!("cursor ({}, {}) desktop: {} icon: {icon} ({:.2} ms a look)", p.x, p.y, desktop_at(x, y), t.elapsed().as_secs_f64() * 10.0);
+        // a map of the screen's top-left corner, a character for every 8 px:
+        // # an icon, . the desktop, a space something else
+        for row in 0..40 {
+            let line: String = (0..60).map(|col| {
+                let (x, y) = (col as f64 * 8.0 + 4.0, row as f64 * 8.0 + 4.0);
+                if !desktop_at(x, y) { ' ' } else if desktop_icon_at(x, y) { '#' } else { '.' }
+            }).collect();
+            println!("{line}");
+        }
     }
 
     /// On this PC: `cargo test --lib live_desktop_at -- --ignored --nocapture`

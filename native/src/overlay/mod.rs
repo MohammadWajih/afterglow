@@ -240,6 +240,9 @@ pub struct Overlay {
     look_at: f64,
     /// Settings' corners page arranging: every corner's content at once, still
     show_all: bool,
+    /// The cursor is on a desktop icon: the hover corners don't hear it, so
+    /// resting on an icon that sits in a corner never runs the corner
+    pub on_icon: bool,
 }
 
 /// OLED care: the picture wanders this far, slowly (oled.js)
@@ -277,7 +280,7 @@ impl Overlay {
             rest: false,
         };
         let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
-        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false }
+        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false, on_icon: false }
     }
 
     /// Something of the app's changed (the events host.js listens for)
@@ -477,7 +480,7 @@ impl Overlay {
         let colours = s.wall_colours(sp.hue);
         changed |= sp.clock.frame(&mut tools, s, view, cursor, paused, now, dt, colours);
         let (all, state) = (self.show_all, self.state.as_ref());
-        let asks = sp.corner.frame(&mut tools, s, view, if all { None } else { cursor }, ctrl, paused, now, dt, colours, if all { None } else { state });
+        let asks = sp.corner.frame(&mut tools, s, view, if all || self.on_icon { None } else { cursor }, ctrl, paused, now, dt, colours, if all { None } else { state });
         changed |= if all { sp.board.frame(&mut tools, s, view, colours, state) } else { sp.board.clear() };
         changed |= asks.changed;
         for a in asks.ask {
@@ -661,6 +664,43 @@ mod tests {
         run(15.2, 2.0, Some(on));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(heard.lock().unwrap().len(), 2);
+    }
+
+    /// Resting in a corner runs its action, but not while the cursor is on
+    /// a desktop icon there; off the icon the corner works as before
+    #[test]
+    fn a_corner_does_not_hear_the_cursor_on_a_desktop_icon() {
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let said = heard.clone();
+        let act = Box::new(move |a: &str| {
+            said.lock().unwrap().push(a.to_string());
+            Ok(String::new())
+        });
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(|| json!({})), act, Box::new(|| {}));
+        o.event("hover", &json!({ "on": true, "corners": { "top-left": "pause" } }), 0.0);
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let rest = |o: &mut Overlay, from: f64, secs: f64, at: Option<(f32, f32)>| {
+            for k in 1..=(secs * 20.0) as u32 {
+                let now = from + k as f64 * 0.05;
+                o.tick(now); // the app's answers (asked on another thread)
+                o.frame(None, 0, view, at, false, false, now);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        };
+        let corner = Some((40.0, 40.0));
+        o.on_icon = true;
+        rest(&mut o, 10.0, 4.0, corner);
+        assert!(heard.lock().unwrap().is_empty(), "the corner ran with the cursor on an icon");
+        // the cursor moves off the icon, still in the corner
+        o.on_icon = false;
+        rest(&mut o, 14.0, 4.0, corner);
+        assert_eq!(*heard.lock().unwrap(), vec!["pause"]);
+        // back on the icon after leaving the corner: nothing more
+        rest(&mut o, 18.0, 1.0, None);
+        o.on_icon = true;
+        rest(&mut o, 19.0, 4.0, corner);
+        assert_eq!(heard.lock().unwrap().len(), 1);
     }
 
     /// A click on a pet asks the app to open that pet's job; a click

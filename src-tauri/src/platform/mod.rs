@@ -16,6 +16,7 @@
 //                                windows hiding its desktop?
 //   desktop_at(x, y)             is the desktop itself under the cursor (not a
 //                                window, taskbar, menu bar or Dock)?
+//   desktop_icon_at(x, y)        is that spot of the desktop one of its icons?
 // and, for "click the pet to jump to its terminal" (jump_windows.rs; Windows
 // only for now, the others answer "no"):
 //   main_button_down()           is the main mouse button down?
@@ -100,6 +101,9 @@ mod other {
     }
     pub fn desktop_at(_: f64, _: f64) -> bool {
         true
+    }
+    pub fn desktop_icon_at(_: f64, _: f64) -> bool {
+        false
     }
     pub fn keep_awake(system: bool, _screen: bool) -> Result<(), String> {
         if system { Err("not supported on this OS yet".into()) } else { Ok(()) }

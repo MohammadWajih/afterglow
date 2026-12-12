@@ -44,14 +44,14 @@ The first version goes in by hand, once:
 
 1. Publish the release, then write its manifests:
    ```powershell
-   powershell -ExecutionPolicy Bypass -File scripts\windows\winget-manifests.ps1 -Version 0.1.0
+   powershell -ExecutionPolicy Bypass -File scripts\windows\winget-manifests.ps1 -Version 0.2.1
    ```
 2. Optional check (as admin once: `winget settings --enable LocalManifestFiles`):
    ```powershell
-   winget validate winget\manifests\w\wajenaqv\AfterGlow\0.1.0
-   winget install --manifest winget\manifests\w\wajenaqv\AfterGlow\0.1.0
+   winget validate winget\manifests\w\wajenaqv\AfterGlow\0.2.1
+   winget install --manifest winget\manifests\w\wajenaqv\AfterGlow\0.2.1
    ```
-3. Fork https://github.com/microsoft/winget-pkgs, add the folder `manifests/w/wajenaqv/AfterGlow/0.1.0/` with the three files, and open a pull request. A bot tests it (installs it in a VM, virus scan); a reviewer merges it, usually within a few days. Then `winget install wajenaqv.AfterGlow` works.
+3. Fork https://github.com/microsoft/winget-pkgs, add the folder `manifests/w/wajenaqv/AfterGlow/0.2.1/` with the three files, and open a pull request. A bot tests it (installs it in a VM, virus scan); a reviewer merges it, usually within a few days. Then `winget install wajenaqv.AfterGlow` works.
 
 For later versions, automatically: make a classic GitHub token (Settings → Developer settings → Personal access tokens → Tokens (classic), scope `public_repo`) and add it as the repo secret `WINGET_TOKEN`. Keep the winget-pkgs fork. Each published release then opens the winget pull request by itself.
 

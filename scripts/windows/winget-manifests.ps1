@@ -36,7 +36,7 @@ $date = ([datetime]$release.published_at).ToString("yyyy-MM-dd")
 
 $dir = Join-Path $root "winget\manifests\w\wajenaqv\AfterGlow\$Version"
 New-Item -ItemType Directory -Force $dir | Out-Null
-$schema = "1.9.0"
+$schema = "1.28.0"
 
 $versionYaml = @"
 # yaml-language-server: `$schema=https://aka.ms/winget-manifest.version.$schema.schema.json
@@ -79,7 +79,8 @@ PackageUrl: https://github.com/$repo
 License: MIT
 LicenseUrl: https://github.com/$repo/blob/main/LICENSE
 ShortDescription: Live ASCII wallpapers behind your desktop icons that glow when something happens.
-Description: AfterGlow puts glowing text-art wallpapers (jellyfish, sakura, constellations, clocks and more) behind your desktop icons on every monitor. Your apps nudge them: a new message makes the wallpaper glow in that app's colour, then slowly fade. It pauses for fullscreen apps and games. Everything runs locally.
+Description: |-
+  AfterGlow puts glowing text-art wallpapers (jellyfish, sakura, constellations, clocks and more) behind your desktop icons on every monitor. Your apps nudge them: a new message makes the wallpaper glow in that app's colour, then slowly fade. It pauses for fullscreen apps and games. Everything runs locally.
 Tags:
 - wallpaper
 - live-wallpaper

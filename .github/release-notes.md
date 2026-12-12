@@ -1,17 +1,23 @@
 ### What's new
 
-- **New wallpaper, world map:** the world's lights at night, as seen from space. It is the real picture, NASA's night-lights map, drawn in fine glowing characters on a black sea, with the centres of the big cities white-hot. The lights follow each place's own evening: they come on as night falls there and thin out to specks by day (or keep them all on, if you prefer). A wide screen shows the whole world as a rounded map; a tall one shows the part of the world round your time zone. Palettes: AfterGlow green, cool, warm, grey and purple pink.
-- **How it reacts:** a message spreads out from a big city through the lights round it, then goes out again; every waiting app lights up one country in its colour. Rest your cursor on that country for a moment to mark it seen.
-- **Settings → performance:** the status box is one control now. Click anywhere on it to pause or resume.
+- **DeskPet:** a small ASCII pet for a corner of your wallpaper (Settings → corners). It mirrors your long-running jobs: busy while one runs, asking when one needs you, pleased when one finishes, upset when one fails. Rest your cursor on it to mark finished jobs seen; click it and that job's terminal window comes to the front (Windows).
+- **How a job tells you** (Settings → jobs): the edge glow, the desk pet, or both. With the pet, on Windows it steps out above your windows for a moment when a job has a question, fails or finishes while its corner is hidden.
+- **More coding agents:** besides Claude Code, jobs can now come from Codex, Gemini CLI, Cursor, opencode and Aider. Connect each in Settings → jobs; AfterGlow adds its own lines beside your settings, keeps a copy of the file from before, and removes only its own lines when you disconnect.
+- **Edge light, one segment per job:** every job gets its own stretch of the edge and keeps its place. A running job is dim with a slow glint; hover a segment to see which job it is, rest a second to dismiss just that one. A finished job's green leaves the edge after ten minutes (it stays in the waiting list). The four looks are four styles for the segments.
+- **Favourites:** star a wallpaper on its card. Starred ones come first in Settings and get their own lines in the tray menu.
+- **Shortcuts** (Settings → general, off until you record them): one to pause or resume the wallpaper, one to mark all as seen, which clears the edge and sends the desk pet back in while the waiting list keeps everything. Click a field and press the keys; if another app already uses them, AfterGlow says so and keeps your old choice.
+- **Settings remembers its place:** the window reopens where you left it, at the same size, on the same screen.
+- **First-run setup:** nine wallpapers to pick from, and a test message so you can see a reaction straight away.
+- **Fixed:** a hover corner no longer runs while the cursor rests on a desktop icon that sits in it. Empty desktop in the corner works as before.
 
 ### If 0.2 doesn't suit your PC
 
 0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. Quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.1. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.2. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.1.25 will offer 0.2.1 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.1.25 will offer 0.2.2 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

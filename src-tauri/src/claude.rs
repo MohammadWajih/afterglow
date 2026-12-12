@@ -2,8 +2,10 @@
 // at certain moments. Ours hand the event to the local endpoint
 // (POST /hook/claude) with curl, which comes with Windows and macOS.
 //
-// "connect" in Settings adds them to ~/.claude/settings.json (a copy is kept
-// beside it), "disconnect" takes out exactly those. They run in the
+// "connect" in Settings adds them to ~/.claude/settings.json as text, so the
+// file keeps its layout (a copy from before is kept beside it, as
+// settings.json.before-afterglow); "disconnect" puts the file back byte for
+// byte, or takes out exactly ours if something else changed meanwhile. They run in the
 // background ("async") and fail silently, so Claude Code never waits for
 // AfterGlow nor mentions it when it isn't running. They answer nothing, so
 // they can't allow or block anything Claude does. (The other agents'
@@ -12,7 +14,6 @@
 // An event carries the prompt or a tool's output too. Only the fields of
 // `Event` are read; the rest is dropped unread.
 
-use std::fs;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -129,13 +130,10 @@ fn group(event: &str, matcher: &str) -> Value {
     if matcher.is_empty() { json!({ "hooks": [handler] }) } else { json!({ "matcher": matcher, "hooks": [handler] }) }
 }
 
-/// Take our hooks out, leaving everything else as it was
-fn without(settings: Value) -> Value {
-    agents::grouped_without(settings, MARK)
-}
-
-fn with(settings: Value) -> Result<Value, String> {
-    agents::grouped_with(settings, MARK, EVENTS.iter().map(|(event, matcher)| (*event, group(event, matcher))).collect())
+/// Our hooks: one group for each event
+fn hooks() -> agents::Hooks<'static> {
+    let add = EVENTS.iter().map(|(event, matcher)| (*event, group(event, matcher))).collect();
+    agents::Hooks { mark: MARK.into(), shape: agents::Shape::Grouped, add, version: false, keeps_file: false }
 }
 
 fn connected(settings: &Value) -> bool {
@@ -162,32 +160,21 @@ pub fn connect_claude(on: bool) -> Result<(), String> {
 }
 
 fn connect_in(dir: &std::path::Path, on: bool) -> Result<(), String> {
-    let file = dir.join("settings.json");
-    let before = read(&file)?;
-    let after = if on { with(before.clone())? } else { without(before.clone()) };
-    if after == before {
-        return Ok(());
-    }
-    let text = serde_json::to_string_pretty(&after).map_err(|e| e.to_string())? + "\n";
-    if file.exists() {
-        fs::copy(&file, dir.join("settings.before-afterglow.json")).map_err(|e| e.to_string())?;
-    }
-    // written beside it, then swapped in: never half a file
-    let next = dir.join("settings.afterglow-new.json");
-    fs::write(&next, text).map_err(|e| e.to_string())?;
-    // (a settings.json that links elsewhere stays a link)
-    let target = fs::canonicalize(&file).unwrap_or(file);
-    crate::agents::keep_permissions(&target, &next);
-    if let Err(e) = fs::rename(&next, &target) {
-        let _ = fs::remove_file(&next);
-        return Err(e.to_string());
-    }
-    Ok(())
+    agents::connect_hooks(&dir.join("settings.json"), on, &hooks())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::fs;
+
+    fn with(settings: Value) -> Result<Value, String> {
+        agents::grouped_with(settings, MARK, EVENTS.iter().map(|(event, matcher)| (*event, group(event, matcher))).collect())
+    }
+
+    fn without(settings: Value) -> Value {
+        agents::grouped_without(settings, MARK)
+    }
 
     fn theirs() -> Value {
         json!({ "model": "opus", "hooks": { "Stop": [{ "hooks": [{ "type": "command", "command": "say done" }] }], "Odd": "x" }, "env": {} })
@@ -206,15 +193,22 @@ mod tests {
 
     #[test]
     fn the_file_round_trips_and_a_broken_one_is_left_alone() {
-        let dir = std::env::temp_dir().join(format!("afterglow-claude-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
+        let dir = agents::tests::scratch("claude");
         let file = dir.join("settings.json");
         fs::write(&file, theirs().to_string()).unwrap();
         connect_in(&dir, true).unwrap();
         assert!(connected(&read(&file).unwrap()));
-        assert_eq!(fs::read_to_string(dir.join("settings.before-afterglow.json")).unwrap(), theirs().to_string());
+        assert_eq!(fs::read_to_string(dir.join("settings.json.before-afterglow")).unwrap(), theirs().to_string());
+        // what the text edit wrote is what the plain JSON way says
+        assert_eq!(read(&file).unwrap(), with(theirs()).unwrap());
         connect_in(&dir, false).unwrap();
-        assert_eq!(read(&file).unwrap(), theirs());
+        assert_eq!(fs::read_to_string(&file).unwrap(), theirs().to_string());
+        // a file that wasn't there is made by connecting and taken away again
+        fs::remove_file(&file).unwrap();
+        connect_in(&dir, true).unwrap();
+        assert!(connected(&read(&file).unwrap()));
+        connect_in(&dir, false).unwrap();
+        assert!(!file.exists());
         fs::write(&file, "{ oops").unwrap();
         assert!(connect_in(&dir, true).is_err());
         assert_eq!(fs::read_to_string(&file).unwrap(), "{ oops");
@@ -222,7 +216,24 @@ mod tests {
     }
 
     #[test]
+    fn connect_then_disconnect_is_byte_identical() {
+        let dir = agents::tests::scratch("claude-round");
+        agents::tests::round_trips(&dir.join("settings.json"), agents::tests::JSON_SAMPLES, &|on| connect_in(&dir, on).unwrap());
+        // a settings file like Claude Code's own: other keys, the user's hooks with a matcher
+        let mine = "{\r\n  \"model\": \"opus\",\r\n  \"permissions\": { \"allow\": [\"Bash(ls:*)\"] },\r\n  \"hooks\": {\r\n    \"PreToolUse\": [\r\n      { \"matcher\": \"Bash\", \"hooks\": [{ \"type\": \"command\", \"command\": \"echo hi\" }] }\r\n    ]\r\n  }\r\n}";
+        agents::tests::round_trips(&dir.join("settings.json"), &[mine], &|on| connect_in(&dir, on).unwrap());
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn odd_hooks_are_left_alone() {
+        let dir = agents::tests::scratch("claude-odd");
+        for odd in [r#"{ "hooks": [] }"#, r#"{ "hooks": { "Stop": "x" } }"#] {
+            fs::write(dir.join("settings.json"), odd).unwrap();
+            assert!(connect_in(&dir, true).is_err());
+            assert_eq!(fs::read_to_string(dir.join("settings.json")).unwrap(), odd);
+        }
+        fs::remove_dir_all(&dir).unwrap();
         assert!(with(json!({ "hooks": [] })).is_err());
         assert!(with(json!({ "hooks": { "Stop": "x" } })).is_err());
     }

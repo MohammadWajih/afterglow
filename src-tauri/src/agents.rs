@@ -120,6 +120,7 @@ fn is_ours(handler: &Value, mark: &str) -> bool {
 }
 
 /// Take our hooks out of a grouped file, leaving everything else as it was
+#[cfg(test)]
 pub fn grouped_without(mut settings: Value, mark: &str) -> Value {
     let Some(hooks) = settings.get_mut("hooks").and_then(Value::as_object_mut) else { return settings };
     let mut emptied = Vec::new();
@@ -149,6 +150,7 @@ pub fn grouped_without(mut settings: Value, mark: &str) -> Value {
 }
 
 /// Add our groups, each to its event (ours taken out first, so twice is once)
+#[cfg(test)]
 pub fn grouped_with(settings: Value, mark: &str, groups: Vec<(&str, Value)>) -> Result<Value, String> {
     let mut settings = grouped_without(settings, mark);
     let odd = "its hooks aren't in the usual form, so they were left alone";

@@ -402,7 +402,7 @@ fn scale_arg() -> f32 {
     args.iter().position(|a| a == "--scale").and_then(|i| args.get(i + 1)?.parse::<f32>().ok()).unwrap_or(1.0)
 }
 
-/// What a still measures for comparing (archive/web-wallpapers/tools/references.js measure): its
+/// What a still measures for comparing (tools/references.js at the tag v0.1.25 measure): its
 /// light (mean of (r + g + b) / 3 over every pixel, 0..255) and the mean red,
 /// green and blue of each of 32 x 18 boxes (18 x 32 on a portrait picture)
 pub struct Measure {
@@ -443,7 +443,7 @@ fn measure(path: &str) -> Measure {
     Measure { light: total / (w * h * 3) as f64, grid, px }
 }
 
-/// How far two stills are apart (archive/web-wallpapers/tools/references.js compare): the light
+/// How far two stills are apart (tools/references.js at the tag v0.1.25 compare): the light
 /// ratio a / b, and the mean difference over the boxes as a share of the brighter one
 fn compare(a: &str, b: &str) {
     let (ma, mb) = (measure(a), measure(b));

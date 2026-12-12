@@ -1,7 +1,7 @@
 // The wallpaper host: when and where the walls draw. The walls themselves are
 // native (nativewall.rs, the `native/` crate: one thread draws every monitor,
 // behind the desktop icons); since 0.2.0 there are no webview wallpapers
-// (WS8-1: archive/web-wallpapers).
+// (WS8-1: the web ones are in git history, the tag v0.1.25).
 //
 // Three background loops (plain threads):
 //   cursor    every 33 ms: windows behind the icons get no mouse events, so we

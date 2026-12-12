@@ -1,5 +1,5 @@
 {
- "about": "Live stills of the 0.1.24 web wallpapers (WS10-12): a 2x screen, the black hole on its GPU renderer, reactions. Drawn on the dev server's virtual clock to elapsed seconds (scene time = elapsed + the wallpaper's own start, 40 s for most), size in CSS px x dpr. Made by archive/web-wallpapers/tools/references.html. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row.",
+ "about": "Live stills of the 0.1.24 web wallpapers (WS10-12): a 2x screen, the black hole on its GPU renderer, reactions. Drawn on the dev server's virtual clock to elapsed seconds (scene time = elapsed + the wallpaper's own start, 40 s for most), size in CSS px x dpr. Made by tools/references.html at the tag v0.1.25. light = mean of (r+g+b)/3 per pixel; grid = mean r,g,b per box, row by row.",
  "captured": "2026-12-06T02:17:58.473Z",
  "commit": "4036514f7d391be0b6f09156bfdc0baff2d27c04",
  "clock": "Sat Dec 05 2026 10:08:00 GMT+0400 (Gulf Standard Time)",

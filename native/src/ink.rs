@@ -18,7 +18,7 @@
 //! They were fitted so that, through the ink curve, each glyph's ink at the
 //! 16 brightness levels is as near Chrome's as they get it (Chrome's as
 //! headless Edge measures it, scaled to the reference stills: glyphink.rs
-//! `CALIBRATE`). The table is generated: `bun archive/web-wallpapers/tools/chrome-ink.js` measures
+//! `CALIBRATE`). The table is generated: `bun scripts/chrome-ink.js` measures
 //! Chrome (headless Edge) and runs `cargo run --release --bin glyphink` to fit
 //! it. Do not edit it by hand.
 //!

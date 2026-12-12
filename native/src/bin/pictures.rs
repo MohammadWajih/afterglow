@@ -4,7 +4,7 @@
 //!
 //!   light  the total light within 3% (native / reference between 0.97 and 1.03)
 //!   grid   the mean difference over the 32 x 18 boxes under 5% (as
-//!          archive/web-wallpapers/tools/references.js `compare`: sum |a - b| / sum max(a, b))
+//!          tools/references.js at the tag v0.1.25 `compare`: sum |a - b| / sum max(a, b))
 //!
 //! Each still is drawn on the graphics card, and also on the CPU path (WS1-9)
 //! when its wallpaper and look have a CPU version (`offscreen::cpu_can_draw`,
@@ -382,7 +382,7 @@ fn coarse(m: &Measure) -> Measure {
     Measure { light: m.light, gw, gh, rgb }
 }
 
-/// (native light / reference light, grid difference): archive/web-wallpapers/tools/references.js `compare`
+/// (native light / reference light, grid difference): tools/references.js at the tag v0.1.25 `compare`
 fn compare(a: &Measure, b: &Measure) -> (f64, f64) {
     compare_by(a, b, true)
 }

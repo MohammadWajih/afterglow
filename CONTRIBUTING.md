@@ -40,7 +40,7 @@ For the last three, build a test copy with an identifier of its own, so it keeps
 ## Adding a wallpaper
 
 > [!NOTE]
-> Since 0.2.0 the wallpapers are drawn natively, in Rust (`native/`), on the graphics card (wgpu) or the CPU. The web versions 0.1.x drew are kept in `archive/web-wallpapers/` as reference only: start a new wallpaper in `native/`.
+> Since 0.2.0 the wallpapers are drawn natively, in Rust (`native/`), on the graphics card (wgpu) or the CPU. The web versions 0.1.x drew are in git history (the tag `v0.1.25`): start a new wallpaper in `native/`.
 
 ### What makes an AfterGlow wallpaper
 

@@ -120,7 +120,7 @@ pub struct Measure {
     pub rgb: Vec<f64>,
 }
 
-/// Light and the 32 x 18 grid, the way archive/web-wallpapers/tools/references.html measures (box
+/// Light and the 32 x 18 grid, the way tools/references.html at the tag v0.1.25 measures (box
 /// edges at floor(i * w / gw))
 pub fn measure(pixels: &[u8], w: u32, h: u32) -> Measure {
     let (w, h) = (w as usize, h as usize);

@@ -22,7 +22,6 @@ Needs Bun, stable Rust and the [Tauri prerequisites](https://tauri.app/start/pre
 | `src-tauri/` | The app: windows behind the icons, tray, settings, signals, connectors, the local endpoint. |
 | `src/` | The Settings window only (vanilla JS, no framework). `src/wallpapers/` holds what Settings shows: the catalog, palettes, clock styles. |
 | `test-references/` | Reference pictures for `bun run test:pictures`. |
-| `archive/` | The 0.1.x web wallpapers. Reference only: never build on them or wire them back in. |
 
 More: [docs/architecture.md](docs/architecture.md).
 

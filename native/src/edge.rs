@@ -602,7 +602,7 @@ pub fn over(bgra: &[u8], under: [u8; 3]) -> Vec<u8> {
 }
 
 
-/// The moment the side-by-side pictures show (archive/web-wallpapers/tools/edge-compare.js plays
+/// The moment the side-by-side pictures show (scripts/edge-compare.js plays
 /// the same on the web version): three apps waiting from 0 ms, the second
 /// one popping at 1000 ms, frames at 30 fps, the picture at `at` ms.
 /// Returns the strip's premultiplied BGRA.

@@ -188,11 +188,11 @@ fn native_at(points: bool, pos: (f64, f64), walls: &[Wall]) -> Option<(usize, f3
 }
 
 /// Is this spot of a monitor (CSS px, the monitor w x h) in one of its
-/// corners, where a hover corner could be? A little more than the corners'
-/// own zones (native/src/overlay/corners.rs: 110 wide, 90 at the top, 140
-/// at the bottom).
+/// corners, where a hover corner or the music card could be? More than the
+/// corners' own zones (native/src/overlay/corners.rs: 110 wide, 90 at the
+/// top, 140 at the bottom) and the largest card's cover (overlay/card.rs).
 fn near_corner(x: f64, y: f64, w: f64, h: f64) -> bool {
-    const REACH: f64 = 160.0;
+    const REACH: f64 = 360.0;
     (x < REACH || x >= w - REACH) && (y < REACH || y >= h - REACH)
 }
 

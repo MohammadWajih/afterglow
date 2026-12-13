@@ -478,9 +478,13 @@ impl Overlay {
         changed |= ease(&mut sp.dark, if dark { 1.0 } else { 0.0 }, dt, if dark { 2.0 } else { 0.6 });
 
         let colours = s.wall_colours(sp.hue);
+        // On a desktop icon the cursor is the icon's, not the corner's: the
+        // clock, the corners, the pet and the music card don't hear it there
+        // (resting on an icon used to fill the card's pause ring).
+        let cursor = if self.on_icon { None } else { cursor };
         changed |= sp.clock.frame(&mut tools, s, view, cursor, paused, now, dt, colours);
         let (all, state) = (self.show_all, self.state.as_ref());
-        let asks = sp.corner.frame(&mut tools, s, view, if all || self.on_icon { None } else { cursor }, ctrl, paused, now, dt, colours, if all { None } else { state });
+        let asks = sp.corner.frame(&mut tools, s, view, if all { None } else { cursor }, ctrl, paused, now, dt, colours, if all { None } else { state });
         changed |= if all { sp.board.frame(&mut tools, s, view, colours, state) } else { sp.board.clear() };
         changed |= asks.changed;
         for a in asks.ask {
@@ -664,6 +668,34 @@ mod tests {
         run(15.2, 2.0, Some(on));
         std::thread::sleep(std::time::Duration::from_millis(100));
         assert_eq!(heard.lock().unwrap().len(), 2);
+    }
+
+    /// The music card's cover: resting on it pauses or plays, but not while
+    /// the cursor is on a desktop icon there
+    #[test]
+    fn the_music_card_does_not_hear_the_cursor_on_a_desktop_icon() {
+        let toggled = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let count = toggled.clone();
+        let toggle = Box::new(move || {
+            count.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        });
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(|| json!({})), Box::new(|_: &str| Ok(String::new())), toggle);
+        o.event("nowplaying-prefs", &json!({ "on": true, "show": "always", "corner": "top-left", "size": "medium", "rest_to_pause": true }), 0.0);
+        o.event("nowplaying", &json!({ "player_name": "Spotify", "title": "a song", "artist": "someone", "playing": true, "position_ms": 10000.0, "length_ms": 200000.0, "at": 0.0 }), 0.0);
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let run = |o: &mut Overlay, from: f64, secs: f64, at: Option<(f32, f32)>| {
+            for k in 1..=(secs * 20.0) as u32 {
+                o.frame(None, 0, view, at, false, false, from + k as f64 * 0.05);
+            }
+        };
+        run(&mut o, 0.0, 2.0, None);
+        let cover = Some((70.0, 70.0)); // just inside the cover, from the top-left corner
+        o.on_icon = true;
+        run(&mut o, 2.0, 4.0, cover);
+        assert_eq!(toggled.load(std::sync::atomic::Ordering::SeqCst), 0, "the card paused with the cursor on an icon");
+        o.on_icon = false;
+        run(&mut o, 6.0, 4.0, cover);
+        assert_eq!(toggled.load(std::sync::atomic::Ordering::SeqCst), 1, "resting on the cover off an icon should still pause");
     }
 
     /// Resting in a corner runs its action, but not while the cursor is on

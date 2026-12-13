@@ -1,6 +1,7 @@
 ### What's new
 
 - **Cat**, a new wallpaper: a kitten drawn only by the light on its rim, sitting in a small pool of light under a few stars. Every half minute it changes pose (sitting, a loaf, curled up asleep, a play bow), its outline carried across by drifting specks; it blinks, flicks an ear now and then and its tail sways. Or pick one pose in Settings and it keeps it. Five palettes named after real cats: Lucky (warm lamp light and monitor blue, amber eyes), Nooshie, Sylvester, Mishka and AfterGlow green. A new message lights its eyes in the app's colour; each waiting app is a firefly it watches, and resting the cursor on a firefly marks it seen.
+- **Desk pets keep still:** a pet no longer jumps sideways in its corner when its job changes state. The cat taps one paw at a time as it types, and the duck types at a laptop in front of it.
 - **Fixed:** with Rendering set to GPU, wallpaper cards in Settings could stay blank while the wallpaper slept (the desktop hidden for a while). They are drawn on the CPU then.
 
 ### If 0.2 doesn't suit your PC

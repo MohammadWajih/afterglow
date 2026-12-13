@@ -48,6 +48,13 @@ struct Setup {
     ink: [[f32; 3]; 6],
     light: bool,
     veil: bool,
+    /// planet and ink: ?x= where it sits (share of the width), ?size= its scale; 0 = the default
+    place: [f32; 2],
+}
+/// ?x= and ?size= (0 when not given)
+fn place(opts: &Opts) -> [f32; 2] {
+    let num = |key: &str| opts.get(key).and_then(|v| v.parse::<f32>().ok()).unwrap_or(0.0);
+    [num("x"), num("size")]
 }
 #[derive(Clone, Copy, Default, PartialEq)]
 enum Lanterns {
@@ -157,7 +164,7 @@ fn planet_setup(opts: &Opts) -> Setup {
     };
     // a waiting app: a lane of the rings; moons without rings (or when asked for), or a band
     let lanterns = if is("lanterns", "band") { Lanterns::Band } else if is("lanterns", "moon") || !rings { Lanterns::Moon } else { Lanterns::Ringlet };
-    Setup { colours: [a, b, [0.0; 3]], look, rings, lanterns, ..Default::default() }
+    Setup { colours: [a, b, [0.0; 3]], look, rings, lanterns, place: place(opts), ..Default::default() }
 }
 
 /// ?look=rim|lantern|crescent ?rings=0 ?tint= ?lanterns=moon|band
@@ -198,7 +205,7 @@ fn ink_setup(opts: &Opts) -> Setup {
         "green" => [[0.02, 0.12, 0.07], [0.2, 1.0, 0.6], [0.49, 1.0, 0.75], [0.8, 1.0, 0.9], [0.85, 1.0, 0.9], [0.1, 0.4, 0.3]],
         _ => [[0.16, 0.04, 0.38], [1.0, 0.22, 0.5], [0.1, 0.75, 0.85], [1.0, 0.72, 0.38], [1.0, 0.9, 0.85], [0.25, 0.2, 0.6]],
     };
-    Setup { ink, light: !off("light"), veil: !off("veil"), ..Default::default() }
+    Setup { ink, light: !off("light"), veil: !off("veil"), place: place(opts), ..Default::default() }
 }
 
 /// ?tint=natural|bluegold|red|green ?light=0 ?veil=0
@@ -316,8 +323,9 @@ fn planet_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
     const MOON: f32 = 0.02; // the moons: slow, so a cursor can rest on one
     let (apps, now, t) = (look.apps, look.now, look.t as f32);
     let aspect = d.w / d.h;
-    let (cx, cy) = (aspect / 2.0, 0.46);
-    let base = 0.25 * (aspect * 0.9).min(1.15);
+    let cx = if set.place[0] > 0.0 { aspect * set.place[0] } else { aspect / 2.0 };
+    let cy = 0.46;
+    let base = if set.place[1] > 0.0 { 0.25 * set.place[1] } else { 0.25 * (aspect * 0.9).min(1.15) };
     let specks = (RR * base * d.h / d.ch) * 1.3;
     let turn = (t * SPIN) % TAU;
     // planet space to the screen's: tilt 22 degrees about x, then roll -16 about z
@@ -399,8 +407,8 @@ fn ink_frame(d: &Dims, look: &Look, set: &Setup) -> Out {
     let (apps, now) = (look.apps, look.now);
     let aspect = d.w / d.h;
     // the plume at 0.6 of the width; on a portrait screen centred and smaller, so it fits the width
-    let cx = if aspect < 1.0 { aspect * 0.5 } else { aspect * 0.6 };
-    let sc = 1.35 * (0.85 / aspect).max(1.0);
+    let cx = if set.place[0] > 0.0 { aspect * set.place[0] } else if aspect < 1.0 { aspect * 0.5 } else { aspect * 0.6 };
+    let sc = if set.place[1] > 0.0 { 1.35 / set.place[1] } else { 1.35 * (0.85 / aspect).max(1.0) };
     let spot = |i: usize| {
         let s = INK_SPOTS.get(i).copied().unwrap_or_else(|| [0.5 * (hash3(i as i32, 1, 41) - 0.5), 0.5 * (hash3(i as i32, 2, 41) - 0.5)]);
         let k = 1.35 / sc;

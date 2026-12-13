@@ -172,7 +172,7 @@ fn picture(ty: &mut Type, show: &Show, clock: f64) -> (String, Picture) {
     let party = party(show, clock);
     let wall = show.colours.map(|c| c.map(|v| v as f32));
     let (right, bottom) = sides(&show.corner);
-    let (written, spans) = party.write(ty, d, wall, 0, right, bottom);
+    let (written, spans) = party.write(ty, d, wall, right, bottom);
     // the box round the text, and room for the text's glow where it reaches further
     let (gx, gy) = (GROW.0 * d, GROW.1 * d);
     let (ox, oy) = (gx.max(written.pad).ceil() + 2.0, gy.max(written.pad).ceil() + 2.0);

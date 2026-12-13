@@ -496,13 +496,6 @@ impl Overlay {
         let was = sp.pet.live();
         let pet = sp.pet.frame(&mut tools, s, view, state, if all { None } else { cursor }, paused, now, dt, colours);
         changed |= pet.changed;
-        // the cursor rested on the pet: its finished jobs are seen (nobody waits for the answer)
-        for id in pet.seen {
-            let _ = self.ask.send(Ask::Act(usize::MAX, 0, format!("job-seen:{id}")));
-        }
-        for source in pet.seen_apps {
-            let _ = self.ask.send(Ask::Act(usize::MAX, 0, format!("lantern-seen:{source}")));
-        }
         if !was && sp.pet.live() {
             self.look_at = now; // it's coming into view: what it shows should be fresh
         }
@@ -649,30 +642,19 @@ mod tests {
         o
     }
 
-    /// A finished or failed job's pet stays until the cursor rests on the
-    /// party for 1.6 s; then the app is told which jobs and apps were seen
+    /// Hovering on the pet only looks: however long the cursor rests there,
+    /// no job or app is marked seen (people hover to check on running work)
     #[test]
-    fn resting_the_cursor_on_the_pet_sees_its_finished_jobs() {
+    fn resting_the_cursor_on_the_pet_marks_nothing_seen() {
         let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
         let mut o = pet_overlay("always", heard.clone());
         let view = View { w: 640.0, h: 360.0, d: 1.0 };
         let mut run = |from: f64, secs: f64, cursor: Option<(f32, f32)>| (1..=(secs * 10.0) as u32).filter(|k| o.frame(None, 0, view, cursor, false, false, from + *k as f64 * 0.1)).count();
         run(10.0, 1.0, None);
-        // the cursor elsewhere, or only passing over the pet: nothing is seen
-        run(11.0, 2.0, Some((100.0, 100.0)));
         let on = (560.0, 250.0); // bottom right: 36 px in from the side, 72 up from the bottom
-        run(13.0, 0.5, Some(on));
-        run(13.5, 0.5, Some((100.0, 100.0)));
+        assert!(run(11.0, 5.0, Some(on)) >= 1, "the list didn't open");
         std::thread::sleep(std::time::Duration::from_millis(100));
-        assert!(heard.lock().unwrap().is_empty(), "seen without a rest");
-        // resting on it: the finished and the failed job and the app are seen, the running job is not
-        assert!(run(14.0, 2.0, Some(on)) >= 3, "nothing drained");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(*heard.lock().unwrap(), vec!["job-seen:b2", "job-seen:a1", "lantern-seen:whatsapp"]);
-        // once only, even while the app's list still names them
-        run(16.0, 2.0, Some(on));
-        std::thread::sleep(std::time::Duration::from_millis(100));
-        assert_eq!(heard.lock().unwrap().len(), 3);
+        assert!(heard.lock().unwrap().is_empty(), "hovering marked something seen: {:?}", heard.lock().unwrap());
     }
 
     /// The music card's cover: resting on it pauses or plays, but not while

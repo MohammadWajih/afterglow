@@ -4,9 +4,8 @@
 //! finishes, drooping when one fails, sleeping while quiet.
 //!
 //! A finished or failed job keeps its pet for a quarter of an hour, or until
-//! the cursor rests on the pet (0.8 s, like a waiting app on a wallpaper):
-//! then the app is told the job is seen. The pet is always there, or (show
-//! on hover) only while the cursor is in its corner.
+//! it is seen elsewhere (its light on the edge, the waiting list). The pet is
+//! always there, or (show on hover) only while the cursor is in its corner.
 //!
 //! A click on a pet brings its job's terminal forward (the app does that:
 //! `clicked` only says which job). The party's picture is made by `Party`,
@@ -19,8 +18,9 @@
 //! alike, each with a dot in its colour (needs-you, then failed, finished,
 //! then apps; work in flight when nothing waits), and only ever shows names
 //! and counts, never content. Rest the cursor on the pet and a list of
-//! everything waiting opens beside it, with how long ago; resting on
-//! (`REST`) marks it all seen, except a job that needs you.
+//! everything waiting opens beside it, with how long ago. Hovering only
+//! looks: it never marks anything seen (people hover to check on running
+//! work).
 //!
 //! Frames are pure ASCII in a fixed grid: fancy Unicode renders at different
 //! widths and the grid wobbles. The whole party is one small picture made on
@@ -29,7 +29,7 @@
 //! show the same pet.
 
 use super::corners::{ago, cut, hex};
-use super::draw::{Line, Rgb, Run, Type, WHITE, Written, mix};
+use super::draw::{Line, Rgb, Run, Type, WHITE, Written};
 use super::quads::Item;
 use super::{PetCfg, Placed, Shared, Tools, View, ease, layout};
 use serde_json::Value;
@@ -41,16 +41,11 @@ const EDGE_BOTTOM: f32 = 72.0; // clear of a taskbar
 const CAP: usize = 4;
 /// A finished job that ran at least this long earns a dance, not just a cheer
 const DANCE_AFTER: u64 = 120;
-/// How long a finished or failed job keeps its pet, unless the cursor rests
-/// on the pet first
+/// How long a finished or failed job keeps its pet, unless it is seen first
 const STAYS: u64 = 15 * 60;
 /// How long a finish moves (the dance, the cheer) before its pet holds its
 /// pose: it may stand there for a quarter of an hour, and must stay calm
 const CHEER: u64 = 6;
-/// Rest the cursor on the pet this long and what's waiting is seen (its
-/// finished and failed jobs, and the apps): longer than a waiting app on a
-/// wallpaper (0.8 s), so the list that opens can be read first
-const REST: f64 = 1.6;
 /// A name in the bubble or the list, at most this many characters
 const NAME: usize = 22;
 /// Show on hover: the corner you rest in (CSS px), and how soon the pet
@@ -174,13 +169,6 @@ impl Waiting {
             "done" => 2,
             _ => 3,
         }
-    }
-    /// Resting on the pet marks it seen: anything but a job asking for you
-    fn dismissable(&self) -> bool {
-        self.kind != "needs"
-    }
-    fn job(&self) -> Option<&str> {
-        self.source.strip_prefix("job:")
     }
 }
 
@@ -424,8 +412,8 @@ pub(crate) struct Party {
     say: Vec<Said>,
     /// the list that opens on hover (empty: closed)
     list: Vec<(Rgb, String, String, String)>,
-    /// (species, mood, moving, draining, its job's id: none for a pet with no job)
-    pets: Vec<(&'static str, Mood, bool, bool, String)>,
+    /// (species, mood, moving, its job's id: none for a pet with no job)
+    pets: Vec<(&'static str, Mood, bool, String)>,
     /// which frame each pet is on
     steps: Vec<usize>,
     /// jobs beyond the cap: the `+N` badge
@@ -440,14 +428,14 @@ impl Party {
         let shown = jobs.len().clamp(1, CAP);
         let mut pets = Vec::new();
         for i in 0..shown {
-            let (mood, moves, drains) = if quiet {
-                (Mood::Sleep, true, false)
+            let (mood, moves) = if quiet {
+                (Mood::Sleep, true)
             } else if jobs.is_empty() {
-                (Mood::Idle, true, false)
+                (Mood::Idle, true)
             } else {
-                (jobs[i].mood(), jobs[i].moves(), jobs[i].finished())
+                (jobs[i].mood(), jobs[i].moves())
             };
-            pets.push((order[i % order.len()], mood, moves, drains, jobs.get(i).map(|j| j.id.clone()).unwrap_or_default()));
+            pets.push((order[i % order.len()], mood, moves, jobs.get(i).map(|j| j.id.clone()).unwrap_or_default()));
         }
         // each pet steps through its frames at its own tempo; one that has settled holds its first
         let steps = pets.iter().map(|(_, m, moves, ..)| if *moves { (clock / m.tempo()) as usize } else { 0 }).collect();
@@ -461,11 +449,10 @@ impl Party {
 
     /// Its picture at scale `d`: the bubble, the pets side by side, the
     /// ground they stand on, and the list when it's open (above in a bottom
-    /// corner, under the ground in a top one, so the pets stay put). `drained` (0..4): how far a finished pet's
-    /// colour has gone under a resting cursor. Also where each pet stands:
+    /// corner, under the ground in a top one, so the pets stay put). Also where each pet stands:
     /// from, to (px from the picture's left) and its job.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn write(&self, ty: &mut Type, d: f32, wall: [Rgb; 2], drained: u8, right: bool, bottom: bool) -> (Written, Vec<(f32, f32, String)>) {
+    pub(crate) fn write(&self, ty: &mut Type, d: f32, wall: [Rgb; 2], right: bool, bottom: bool) -> (Written, Vec<(f32, f32, String)>) {
         let px = 15.0 * d;
         let line_h = 18.0 * d;
         let mut lines: Vec<Line> = Vec::new();
@@ -502,9 +489,8 @@ impl Party {
                 if i > 0 {
                     runs.push(Run::new("  ", wall[0], 1.0));
                 }
-                let (species, mood, _, drains, _) = &self.pets[i];
-                // under a resting cursor a finished pet's colour drains into the wallpaper's
-                let colour = if *drains { mix(mood.colour(wall[0]), wall[0], drained as f32 / 4.0) } else { mood.colour(wall[0]) };
+                let (species, mood, ..) = &self.pets[i];
+                let colour = mood.colour(wall[0]);
                 let above = tall - pet_rows.len();
                 let text = if r >= above { pet_rows[r - above].to_string() } else { " ".repeat(pet_rows.first().map_or(0, |row| row.len())) };
                 runs.push(Run::new(text, colour, 0.95).glow(colour, glow_of(species)));
@@ -525,7 +511,7 @@ impl Party {
         let mut x = if right { written.w - line } else { 0.0 };
         let mut spans = Vec::new();
         for (w, pet) in widths.iter().zip(&self.pets) {
-            spans.push((x, x + w, pet.4.clone()));
+            spans.push((x, x + w, pet.3.clone()));
             x += w + 2.0 * cell;
         }
         (written, spans)
@@ -576,10 +562,6 @@ pub(crate) fn job_at(spans: &[(f32, f32, String)], x: f32) -> Option<String> {
 pub struct Step {
     /// the picture changed
     pub changed: bool,
-    /// the cursor rested on the pet: these jobs (their ids) are seen
-    pub seen: Vec<String>,
-    /// and these apps (their sources)
-    pub seen_apps: Vec<String>,
 }
 
 /// One monitor's pet party
@@ -599,12 +581,6 @@ pub struct Pet {
     hovered: bool,
     in_since: Option<f64>,
     out_since: Option<f64>,
-    /// since when the cursor rests on a pet with something to dismiss
-    rest_since: Option<f64>,
-    /// jobs seen here, until the app's own list has dropped them
-    gone: Vec<String>,
-    /// apps seen here (their sources), likewise
-    gone_apps: Vec<String>,
     /// where each pet stands in the picture (px from its left) and its job, and the scale it was made at
     spans: Vec<(f32, f32, String)>,
     d: f32,
@@ -671,7 +647,6 @@ impl Pet {
         let want = always || self.hovered || wake;
         let mut step = Step { changed: ease(&mut self.a, if want { 1.0 } else { 0.0 }, dt, 0.6), ..Step::default() };
         if !want {
-            self.rest_since = None;
             if self.a == 0.0 {
                 self.pic = None; // costs nothing while hidden
                 self.made.clear();
@@ -682,39 +657,17 @@ impl Pet {
             self.clock = now;
         }
 
-        self.gone.retain(|id| jobs.iter().any(|j| &j.id == id) || list.iter().any(|w| w.job() == Some(id)));
-        self.gone_apps.retain(|source| list.iter().any(|w| &w.source == source));
-        // what's waiting: everything not seen here yet
-        let mut items: Vec<Waiting> = waiting_of(&list, &jobs, super::epoch_ms()).into_iter().filter(|w| !self.gone_apps.contains(&w.source) && w.job().is_none_or(|id| !self.gone.iter().any(|g| g == id))).collect();
-        let mut jobs: Vec<Job> = jobs.into_iter().filter(|j| j.on_show() && !self.gone.contains(&j.id)).collect();
-        // rest the cursor on the pet: the list opens, finished pets drain, then what's waiting is seen
-        let mut drain = 0.0;
+        // what's waiting, and the pets for the jobs on show. Hovering only opens
+        // the list: it marks nothing seen
+        let items: Vec<Waiting> = waiting_of(&list, &jobs, super::epoch_ms());
+        let jobs: Vec<Job> = jobs.into_iter().filter(Job::on_show).collect();
         let on_pet = self.a >= 0.9 && cursor.is_some_and(|at| self.under(view, at));
-        if on_pet && items.iter().any(Waiting::dismissable) {
-            drain = ((now - *self.rest_since.get_or_insert(now)) / REST).min(1.0) as f32;
-            if drain >= 1.0 {
-                for w in items.iter().filter(|w| w.dismissable()) {
-                    match w.job() {
-                        Some(id) => step.seen.push(id.to_string()),
-                        None => step.seen_apps.push(w.source.clone()),
-                    }
-                }
-                self.gone.extend(step.seen.iter().cloned());
-                self.gone_apps.extend(step.seen_apps.iter().cloned());
-                jobs.retain(|j| !j.finished());
-                items.retain(|w| !w.dismissable());
-                (self.rest_since, drain) = (None, 0.0);
-            }
-        } else {
-            self.rest_since = None;
-        }
 
         let mut party = Party::of(&cfg.pet, &jobs, &items, quiet, self.clock);
         if on_pet && !items.is_empty() {
             party = party.with_list(&items);
         }
-        let drained = (drain * 4.0) as u8;
-        let key = format!("{}|{}|{}|{}|{}", cfg.pet, cfg.corner, party.key(), view.d, drained);
+        let key = format!("{}|{}|{}|{}", cfg.pet, cfg.corner, party.key(), view.d);
         if key == self.made && self.pic.is_some() {
             return step;
         }
@@ -722,7 +675,7 @@ impl Pet {
         step.changed = true;
 
         let (right, bottom) = layout::sides(&cfg.corner);
-        let (written, spans) = party.write(t.ty, view.d, wall, drained, right, bottom);
+        let (written, spans) = party.write(t.ty, view.d, wall, right, bottom);
         self.size = (written.w, written.h);
         (self.spans, self.d) = (spans, view.d);
         self.pic = Some(Placed::new(t, written));
@@ -853,7 +806,7 @@ mod tests {
     fn a_click_means_the_pet_it_lands_on() {
         let jobs = [job("build", "running", 9, 0), job("tests", "needs", 3, 0)];
         let party = Party::of("cat", &jobs, &[], false, 0.0);
-        let (written, spans) = party.write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, false, false);
+        let (written, spans) = party.write(&mut Type::default(), 1.0, [WHITE, WHITE], false, false);
         assert_eq!(spans.len(), 2);
         assert!(spans[0].0 == 0.0 && spans[0].1 < spans[1].0 && spans[1].1 <= written.w + 0.5, "{spans:?} in {}", written.w);
         let mid = |i: usize| (spans[i].0 + spans[i].1) / 2.0;
@@ -862,18 +815,18 @@ mod tests {
         // between them or past the end: the nearest
         assert_eq!(job_at(&spans, spans[1].1 + 40.0).as_deref(), Some("tests"));
         // in a right-hand corner the pets end at the picture's right edge
-        let (written, spans) = party.write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, true, false);
+        let (written, spans) = party.write(&mut Type::default(), 1.0, [WHITE, WHITE], true, false);
         assert!((spans[1].1 - written.w).abs() < 0.5, "{spans:?} in {}", written.w);
         // a pet with no job has nothing to open
-        let (_, idle) = Party::of("cat", &[], &[], false, 0.0).write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, false, false);
+        let (_, idle) = Party::of("cat", &[], &[], false, 0.0).write(&mut Type::default(), 1.0, [WHITE, WHITE], false, false);
         // the list on hover doesn't move the pets: below them in a top corner
-        let (_, listed) = Party::of("cat", &jobs, &[], false, 0.0).with_list(&[app("WhatsApp")]).write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, false, false);
+        let (_, listed) = Party::of("cat", &jobs, &[], false, 0.0).with_list(&[app("WhatsApp")]).write(&mut Type::default(), 1.0, [WHITE, WHITE], false, false);
         assert_eq!(listed, spans_left(&party));
         assert_eq!(job_at(&idle, 10.0), None);
     }
 
     fn spans_left(party: &Party) -> Vec<(f32, f32, String)> {
-        party.write(&mut Type::default(), 1.0, [WHITE, WHITE], 0, false, false).1
+        party.write(&mut Type::default(), 1.0, [WHITE, WHITE], false, false).1
     }
 
     #[test]

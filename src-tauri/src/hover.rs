@@ -289,16 +289,6 @@ pub fn state_for(app: &AppHandle, label: &str) -> HoverState {
 /// A corner was rested on: do its thing. Returns what to say ("quiet for 1 h").
 #[tauri::command]
 pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
-    // DeskPet: the cursor rested on the pet, so this finished job is seen (its id stays out of the log)
-    if let Some(id) = action.strip_prefix("job-seen:") {
-        signals::dismiss_lantern(app, format!("{}{id}", crate::jobs::PREFIX));
-        return Ok(String::new());
-    }
-    // DeskPet: the cursor rested on the pet, so this app is seen, as on the wallpaper
-    if let Some(source) = action.strip_prefix("lantern-seen:") {
-        signals::dismiss_lantern(app, source.to_string());
-        return Ok(String::new());
-    }
     // DeskPet: the pet was clicked, so its job's window comes forward
     if let Some(id) = action.strip_prefix("job-open:") {
         crate::jobs::open(&app, id);

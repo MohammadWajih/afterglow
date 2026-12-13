@@ -73,8 +73,10 @@ The bubble names what's waiting rather than counting it (picked as C from
 its colour: "WhatsApp waiting", "deploy finished", or the first two and
 "+N". Rest the cursor on the pet and a list of everything waiting opens
 beside it (above it in a bottom corner, under it in a top one, so the
-pets don't move), with how long ago; resting on for 1.6 s marks it all
-seen, apps included, except a job that needs you.
+pets don't move), with how long ago. Hovering only looks: it never marks anything seen
+(owner, 2026-12-14: people hover to check on running work, so dismissing
+there was wrong). Things are seen on the edge, in the waiting list, or
+when a finished pet's 15 minutes are up.
 
 ## Dance
 
@@ -137,9 +139,9 @@ states; the job endpoint already carries them.
   corner and it's on, take it out and it's off, and putting it where
   something else is swaps the two. Its options (which pet, always or on
   hover) are listed there.
-- A finished or failed job keeps its pet for 15 minutes, or until the
-  cursor rests on the pet for 1.6 s (the job is then seen, as on its
-  light; the list that opens first can be read). It moves for the first few seconds, then holds its pose. After
+- A finished or failed job keeps its pet for 15 minutes, or until it is
+  seen elsewhere (its light on the edge, the waiting list). Resting on the
+  pet only opens the list. It moves for the first few seconds, then holds its pose. After
   the 15 minutes the pet leaves and the job still counts as waiting.
 - Show: always, or only while the cursor is in the pet's corner (it comes
   after half a second and goes a second after the cursor leaves, like the

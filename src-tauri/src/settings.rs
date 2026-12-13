@@ -32,7 +32,7 @@ use crate::tray;
 
 /// The wallpapers: (id, name in the tray). Each is a scene in native/src/scenes.rs.
 /// Keep in sync with src/wallpapers/catalog.js.
-pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("silk", "Silk"), ("drape", "Drape"), ("marble", "Marble"), ("satin", "Satin"), ("planet", "Planet"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("blackhole", "Black hole")];
+pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("blackcat", "Black cat"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("silk", "Silk"), ("drape", "Drape"), ("marble", "Marble"), ("satin", "Satin"), ("planet", "Planet"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("blackhole", "Black hole")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]

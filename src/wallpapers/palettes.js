@@ -121,6 +121,21 @@ export const MARBLE = {
 export const SATIN = { ...MARBLE, natural: EMERALD, wine: WINE };
 delete SATIN.emerald; // it's satin's natural
 
+// Black cat: its rim light at the top of the cat (a) and at its feet (b), and
+// its eyes. Named after real cats (the owner's and friends'); lucky is the
+// default; green is the brand's
+export const BLACKCAT = {
+  // the default, after Lucky: warm lamp light on top, the monitors' blue lower down, amber eyes
+  lucky: { a: [1, 0.7, 0.42], b: [0.35, 0.55, 1], eye: [0.95, 0.6, 0.24] },
+  // Nooshie: silver grey, copper eyes
+  nooshie: { a: [0.95, 0.96, 1], b: [0.56, 0.6, 0.68], eye: [1, 0.56, 0.2] },
+  // Sylvester: pale gold into orange, green eyes
+  sylvester: { a: [1, 0.85, 0.55], b: [1, 0.42, 0.2], eye: [0.55, 1, 0.45] },
+  // Mishka: light brown, golden eyes
+  mishka: { a: [1, 0.86, 0.68], b: [0.74, 0.5, 0.32], eye: [1, 0.84, 0.3] },
+  green: { a: [0.85, 1, 0.93], b: [0.2, 1, 0.6], eye: [0.78, 1, 0.35] },
+};
+
 // Planet: two colours, the first at the top of the globe and the rings' rim,
 // the second at the bottom and the inner rings. natural = the jellies' pink to violet
 export const PLANET = {

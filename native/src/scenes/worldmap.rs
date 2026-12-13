@@ -11,10 +11,10 @@
 //!
 //!   ?tint=green|cool|warm|grey|pink (green, the brand's, is the default)    ?lights=always
 
-mod cpu;
+pub(super) mod cpu;
 mod data;
 mod geo;
-mod glow;
+pub(super) mod glow;
 mod lands;
 
 use super::{Device, Look, Opts, Out, Painter, Target, clocktime, night};
@@ -404,7 +404,7 @@ pub fn worldmap_cpu(to: Target, opts: &Opts) -> Option<Box<dyn Painter>> {
 }
 
 /// A texture the size of the character grid that the painter fills each frame
-fn cell_texture(gpu: &Gpu, d: &Dims, format: wgpu::TextureFormat) -> wgpu::Texture {
+pub(super) fn cell_texture(gpu: &Gpu, d: &Dims, format: wgpu::TextureFormat) -> wgpu::Texture {
     gpu.device.create_texture(&wgpu::TextureDescriptor {
         label: Some("worldmap cells"),
         size: wgpu::Extent3d { width: d.cols, height: d.rows, depth_or_array_layers: 1 },

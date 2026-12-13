@@ -11,6 +11,7 @@ use std::collections::HashMap;
 pub type Opts = HashMap<String, String>;
 
 mod attractor;
+mod blackcat;
 mod blackhole;
 mod blackholetrails;
 mod circuit;
@@ -154,6 +155,7 @@ pub const ALL: &[Scene] = &[
     Scene { name: "satin", fps: 20, make: sheen::satin, cpu: Some(Cpu { make: sheen::satin_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "marble", fps: 20, make: sheen::marble, cpu: Some(Cpu { make: sheen::marble_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "planet", fps: 20, make: sheen::planet, cpu: Some(Cpu { make: sheen::planet_cpu, fps: 10, slowed: false, by_look: None }) },
+    Scene { name: "blackcat", fps: 20, make: blackcat::blackcat, cpu: Some(Cpu { make: blackcat::blackcat_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "worldmap", fps: 15, make: worldmap::worldmap, cpu: Some(Cpu { make: worldmap::worldmap_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "ink", fps: 20, make: sheen::ink, cpu: Some(Cpu { make: sheen::ink_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "shimmer", fps: 20, make: glow::shimmer, cpu: Some(Cpu { make: glow::shimmer_cpu, fps: 6, slowed: true, by_look: None }) },

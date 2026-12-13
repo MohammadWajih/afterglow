@@ -38,6 +38,13 @@ export const DETAILS = {
     flash: "It flares.",
     hover: "Its characters dissolve into shading blocks under your cursor.",
   },
+  blackcat: {
+    about: "A kitten as black as the night round it: you see it only by the moonlight catching the edge of its fur and by its big round eyes, which blink and follow whatever moves. Every half minute it changes pose (sitting, a loaf, asleep, a stretch): its outline breaks into specks that drift and settle into the new one. Or pick one pose and it keeps it. Now and then an ear flicks.",
+    message: "Its eyes light up in the app's colour, and a little of its fur with them, then fade.",
+    waiting: "Each app is a firefly in its colour drifting near the cat, and the cat's eyes follow the newest. Rest your cursor on a firefly for a moment and it flies off.",
+    flash: "The moonlight on its fur brightens.",
+    hover: "None: the cursor only marks waiting apps as seen.",
+  },
   paws: {
     about: "An invisible cat walks across the screen, leaving glowing paw prints that slowly fade.",
     message: "Another cat walks by, its prints in the app's colour.",
@@ -241,6 +248,15 @@ export const WALLPAPERS = [
     about: "One big jellyfish, pulsing where it floats.",
     tag: "creatures",
     options: [PALETTE, { key: "hue", label: "colour", choices: [["", "random"], ...Array.from({ length: 6 }, (_, i) => [String(i + 1), String(i + 1)])], hues: true }, SPECKS, SCRAMBLE],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "blackcat",
+    name: "black cat",
+    about: "A black cat, seen only by the moonlight on its fur and its glowing eyes.",
+    tag: "creatures",
+    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["green", "AfterGlow green"]] },
+      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

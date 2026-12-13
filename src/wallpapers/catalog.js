@@ -39,7 +39,7 @@ export const DETAILS = {
     hover: "Its characters dissolve into shading blocks under your cursor.",
   },
   blackcat: {
-    about: "A kitten as black as the night round it: you see it only by the moonlight catching the edge of its fur and by its big round eyes, which blink and follow whatever moves. Every half minute it changes pose (sitting, a loaf, asleep, a stretch): its outline breaks into specks that drift and settle into the new one. Or pick one pose and it keeps it. Now and then an ear flicks.",
+    about: "A kitten as black as the night round it: you see it only by the light catching the edge of its fur and by its big round eyes, which blink and follow whatever moves. Every half minute it changes pose (sitting, a loaf, asleep, a stretch): its outline breaks into specks that drift and settle into the new one. Or pick one pose and it keeps it. Its tail sways, and now and then an ear flicks.",
     message: "Its eyes light up in the app's colour, and a little of its fur with them, then fade.",
     waiting: "Each app is a firefly in its colour drifting near the cat, and the cat's eyes follow the newest. Rest your cursor on a firefly for a moment and it flies off.",
     flash: "The moonlight on its fur brightens.",
@@ -251,15 +251,6 @@ export const WALLPAPERS = [
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
-    id: "blackcat",
-    name: "black cat",
-    about: "A black cat, seen only by the moonlight on its fur and its glowing eyes.",
-    tag: "creatures",
-    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["green", "AfterGlow green"]] },
-      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
-    reacts: ["pulse", "lanterns", "flash"],
-  },
-  {
     id: "clock",
     name: "clock",
     about: "The time, big and glowing, in many styles.",
@@ -335,6 +326,15 @@ export const WALLPAPERS = [
     about: "Soft folds of satin catching the light.",
     tag: "abstract",
     options: [{ key: "tint", label: "palette", choices: [["", "emerald"], ["wine", "wine"], ["cool", "cool"], ["warm", "warm"], ["grey", "grey"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "blackcat",
+    name: "cat",
+    about: "A cat, seen only by the light on its fur and its glowing eyes.",
+    tag: "creatures",
+    options: [{ key: "tint", label: "palette", choices: [["", "Lucky"], ["nooshie", "Nooshie"], ["sylvester", "Sylvester"], ["mishka", "Mishka"], ["green", "AfterGlow green"]] },
+      { key: "pose", label: "pose", choices: [["", "all of them"], ["sitting", "sitting"], ["loaf", "loaf"], ["asleep", "asleep"], ["stretch", "stretching"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

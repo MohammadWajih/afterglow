@@ -121,7 +121,7 @@ export const MARBLE = {
 export const SATIN = { ...MARBLE, natural: EMERALD, wine: WINE };
 delete SATIN.emerald; // it's satin's natural
 
-// Black cat: its rim light at the top of the cat (a) and at its feet (b), and
+// Cat (id blackcat): its rim light at the top of the cat (a) and at its feet (b), and
 // its eyes. Named after real cats (the owner's and friends'); lucky is the
 // default; green is the brand's
 export const BLACKCAT = {

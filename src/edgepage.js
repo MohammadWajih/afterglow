@@ -1,5 +1,5 @@
 // Settings → edge (edge.rs set_edge, try_edge): on or off, the four looks as
-// live previews (two apps' lights and three jobs' segments in each), side, strength, what it shows (all or jobs), and the tray icon's colour. Saved as you
+// live previews (three jobs' and two apps' segments in each), side, strength, what it shows (all or jobs), and the tray icon's colour. Saved as you
 // click. The previews only draw while this page is open and in front.
 
 import { edgeLights } from "./wallpapers/edgelight.js";

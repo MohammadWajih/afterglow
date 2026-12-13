@@ -1,10 +1,11 @@
-//! The edge's job segments (edge.rs draws them over its lights): one thin
-//! segment per job along the edge, so several jobs at once can be told
-//! apart. Never thick, and no words on the edge itself.
+//! The edge's segments (edge.rs): one thin segment per thing waiting along
+//! the edge, jobs and apps alike, so several at once can be told apart.
+//! Never thick, and no words on the edge itself.
 //!
 //! The edge's four looks are four ways to draw a segment, all low (LOW px at
 //! the most) and all with the same places, glint, fill and tag:
-//!   thread   a hairline
+//!   thread   a line at full colour with a tight bloom above it, on a dark
+//!            band so it reads over light windows too
 //!   glyphs   one row of characters, heavier the brighter
 //!   embers   a string of small glowing beads
 //!   tide     a low wash rising from the edge, soft at its ends
@@ -12,10 +13,12 @@
 //! Where they go (CSS px; W the edge's length, m the margin, g the gap):
 //!   length  L = (W − 2m − (N−1)·g) / N
 //!   start   x = m + i·(L + g)
-//! in the order they're given (the app sends them oldest start first), so a
-//! job never changes places with another. No segment is shorter than MIN:
-//! past `most(W)` jobs the last segment, drawn dashed, stands for "+k". When
-//! a job leaves, the others glide to their new places.
+//! in the order they're given: jobs first (oldest start first), then apps, so
+//! nothing changes places with another. Between the last job and the first
+//! app the gap is GROUP, wider, so the two kinds read apart (the formula
+//! then takes GROUP − g off W). No segment is shorter than MIN: past
+//! `most(W)` the last segment, drawn dashed, stands for "+k". When one
+//! leaves, the others glide to their new places.
 //!
 //! A running job's segment is dim, and a glint travels along it, left to
 //! right, like light down a wire: it is working. The others (needs you,
@@ -37,8 +40,14 @@ pub const MARGIN: f64 = 24.0;
 pub const GAP: f64 = 8.0;
 /// No segment is shorter
 pub const MIN: f64 = 120.0;
-/// A hairline: this thick, and a faint row beyond it to soften it
+/// Between the jobs and the apps
+pub const GROUP: f64 = 40.0;
+/// thread: the line this thick, how much brighter than the other looks,
+/// the dark band under it (how deep, how dark) and the bloom above it (rows)
 const THICK: f64 = 2.0;
+const THREAD_GAIN: f64 = 1.25;
+const BACKING: (f64, f64) = (4.0, 0.55);
+const BLOOM: usize = 6;
 /// How far in from the edge the cursor still reads a segment
 const REACH: f64 = 24.0;
 /// Seconds of resting on a segment: dismissed
@@ -83,9 +92,16 @@ pub fn most(span: f64) -> usize {
 
 /// Where `n` segments go along `span`: each one's start and length
 pub fn slots(span: f64, n: usize) -> Vec<(f64, f64)> {
+    grouped(span, n, 0)
+}
+
+/// The same with the wider GROUP gap before segment `split` (the first
+/// app's; none when it is 0 or n: only jobs, or only apps)
+pub fn grouped(span: f64, n: usize, split: usize) -> Vec<(f64, f64)> {
     let n = n.max(1);
-    let len = ((span - 2.0 * MARGIN - (n - 1) as f64 * GAP) / n as f64).max(1.0);
-    (0..n).map(|i| (MARGIN + i as f64 * (len + GAP), len)).collect()
+    let extra = if split > 0 && split < n { GROUP - GAP } else { 0.0 };
+    let len = ((span - extra - 2.0 * MARGIN - (n - 1) as f64 * GAP) / n as f64).max(1.0);
+    (0..n).map(|i| (MARGIN + i as f64 * (len + GAP) + if i >= split && split > 0 { extra } else { 0.0 }, len)).collect()
 }
 
 /// Where the glint is along a running segment `len` long at `now` ms (from
@@ -107,10 +123,11 @@ fn glint_wake(now: f64, len: f64, phase: f64) -> f64 {
     now + (round - t) * 1000.0 + 1.0
 }
 
-/// A job's state in the tag's words
+/// A job's state in the tag's words (an app: waiting)
 fn word(kind: &str) -> &str {
     match kind {
         "needs" => "needs you",
+        "" => "waiting",
         other => other,
     }
 }
@@ -243,7 +260,13 @@ impl Segs {
         self.segs.is_empty() && self.more_amp < 0.01
     }
 
-    /// The jobs to show, oldest start first
+    /// The sources on the edge, in their order (not those leaving or folded)
+    #[cfg(test)]
+    pub(crate) fn order(&self) -> Vec<&str> {
+        self.segs.iter().filter(|s| !s.gone && !s.folded).map(|s| s.source.as_str()).collect()
+    }
+
+    /// What to show: jobs (oldest start first), then apps
     pub fn set(&mut self, jobs: &[Item]) {
         self.dismissed.retain(|(source, kind)| jobs.iter().any(|j| j.source == *source && j.kind == *kind));
         let mut old = std::mem::take(&mut self.segs);
@@ -284,9 +307,13 @@ impl Segs {
         let mut busy = false;
         // where each goes
         let live: Vec<usize> = (0..self.segs.len()).filter(|&i| !self.segs[i].gone).collect();
-        let cap = most(f.span());
+        // (jobs come first: the first app's place)
+        let split = live.iter().take_while(|&&i| !self.segs[i].kind.is_empty()).count();
+        let both = split > 0 && split < live.len();
+        let cap = most(f.span() - if both { GROUP - GAP } else { 0.0 });
         let shown = if live.len() > cap { cap - 1 } else { live.len() };
-        let places = slots(f.span(), live.len().min(cap));
+        // (the wider gap only between a job and an app: not before a "+k")
+        let places = grouped(f.span(), live.len().min(cap), if split < shown { split } else { 0 });
         for (k, &i) in live.iter().enumerate() {
             let s = &mut self.segs[i];
             let (x, len) = places[k.min(places.len() - 1)];
@@ -417,8 +444,14 @@ impl Segs {
                 drawn = union(drawn, line.draw(c, f, look, glyphs, &tone));
                 continue;
             }
+            // thread: a dark band, the line on it at full colour, a tight bloom above
+            let a = (a * THREAD_GAIN).min(1.0);
+            drawn = union(drawn, bar(c, f, s.x - 1.0, s.x + s.len + 1.0, 0.0, BACKING.0, BLACK.map(f64::from), (s.amp * shown * BACKING.1).min(1.0)));
             drawn = union(drawn, bar(c, f, s.x, s.x + s.len, 0.0, THICK, s.col, a));
-            drawn = union(drawn, bar(c, f, s.x, s.x + s.len, THICK, THICK + 1.0, s.col, a * 0.3));
+            for row in 0..BLOOM {
+                let v = THICK + row as f64;
+                drawn = union(drawn, bar(c, f, s.x, s.x + s.len, v, v + 1.0, s.col, a * 0.5 * (-(row as f64) / 1.6).exp()));
+            }
             if let (true, false, Some(at)) = (s.kind == "running", still, glint(now, s.len, s.phase)) {
                 // a soft bright stretch, in steps of 3 px
                 let (from, to) = ((at - 2.0 * GLINT).max(0.0), (at + 2.0 * GLINT).min(s.len));
@@ -426,7 +459,13 @@ impl Segs {
                 while u < to {
                     let next = (u + 3.0).min(to);
                     let near = (-((u + next) / 2.0 - at).powi(2) / (GLINT * GLINT)).exp();
-                    drawn = union(drawn, bar(c, f, s.x + u, s.x + next, 0.0, THICK, white(s.col), (s.amp * level * near).min(1.0)));
+                    let k = (s.amp * level * near).min(1.0);
+                    drawn = union(drawn, bar(c, f, s.x + u, s.x + next, 0.0, THICK, white(s.col), k));
+                    // (and the bloom above it lights up with it)
+                    for row in 0..3 {
+                        let v = THICK + row as f64;
+                        drawn = union(drawn, bar(c, f, s.x + u, s.x + next, v, v + 1.0, white(s.col), k * 0.45 * (-(row as f64) / 1.2).exp()));
+                    }
                     u = next;
                 }
             }
@@ -452,6 +491,9 @@ impl Segs {
                 drawn = union(drawn, line.draw(c, f, look, glyphs, &tone));
                 u = x + len;
             }
+            if u < x + len {
+                drawn = union(drawn, bar(c, f, x - 1.0, x + len + 1.0, 0.0, BACKING.0, BLACK.map(f64::from), (self.more_amp * shown * BACKING.1).min(1.0)));
+            }
             while u < x + len {
                 drawn = union(drawn, bar(c, f, u, (u + 6.0).min(x + len), 0.0, THICK, PALE.map(f64::from), a));
                 u += 12.0;
@@ -459,7 +501,7 @@ impl Segs {
         }
         let said = match (&self.over, mouse) {
             (Some(Over::Job(i)), Some(m)) => self.segs.get(*i).map(|s| (s.name.clone(), word(&s.kind).to_string(), s.col, m)),
-            (Some(Over::More), Some(m)) => Some((format!("+{}", self.more), "more jobs".to_string(), PALE.map(f64::from), m)),
+            (Some(Over::More), Some(m)) => Some((format!("+{}", self.more), "more".to_string(), PALE.map(f64::from), m)),
             _ => None,
         };
         if let Some((name, state, col, m)) = said {
@@ -812,7 +854,7 @@ mod tests {
         // a hairline at the very edge: lit in each segment, dark in the gaps and above
         for x in [100, 500, 800] {
             assert!(e.alpha(x, H - 1) > 100, "lit at {x}");
-            assert_eq!(e.alpha(x, H - 5), 0, "never thick");
+            assert_eq!(e.alpha(x, H - 11), 0, "never thick");
         }
         assert_eq!(e.alpha(340, H - 1), 0, "a gap between two");
         assert_eq!(e.alpha(10, H - 1), 0, "the margin");
@@ -823,6 +865,43 @@ mod tests {
         };
         assert_eq!([strongest(100), strongest(500), strongest(800)], ["amber", "red", "green"]);
         assert!(!e.tag_shows(), "no words on the edge");
+    }
+
+    #[test]
+    fn apps_follow_the_jobs_after_a_wider_gap_and_say_waiting() {
+        let app = |name: &str| Item { source: name.to_lowercase(), colour: [37, 211, 102], kind: String::new(), name: name.into() };
+        // two jobs, two apps: the gap between the kinds is GROUP, the others GAP
+        let mut e = Edge::new(&[job("a", "needs"), job("b", "failed"), app("WhatsApp"), app("Discord")]);
+        let p = e.places();
+        assert_eq!(p.iter().map(|p| p.0.as_str()).collect::<Vec<_>>(), ["a", "b", "WhatsApp", "Discord"]);
+        let len = (1000.0 - (GROUP - GAP) - 2.0 * MARGIN - 3.0 * GAP) / 4.0;
+        assert_eq!(p[1].1 + p[1].2 + GROUP as i64, p[2].1, "{p:?}");
+        assert_eq!(p[0].1 + p[0].2 + GAP as i64, p[1].1);
+        assert_eq!(p[2].1 + p[2].2 + GAP as i64, p[3].1);
+        assert_eq!(p[0].2, len.round() as i64);
+        assert_eq!(p[3].1 + p[3].2, 1000 - MARGIN as i64, "the last ends at the margin");
+        // only apps, or only jobs: no wider gap
+        assert_eq!(grouped(1000.0, 3, 0), slots(1000.0, 3));
+        assert_eq!(grouped(1000.0, 3, 3), slots(1000.0, 3));
+        // an app's tag says it is waiting, and resting on it dismisses it like a job
+        e.mouse = Some((p[2].1 as f64 + 40.0, H as f64 - 4.0));
+        assert!(e.run(0.5).is_empty());
+        assert!(e.tag_shows());
+        assert_eq!(word(""), "waiting");
+        assert_eq!(e.run(0.7), vec!["whatsapp".to_string()]);
+    }
+
+    #[test]
+    fn the_thread_has_a_dark_band_under_it_so_it_shows_on_light_windows() {
+        let e = Edge::new(&[job("render", "running")]);
+        // just past the line, still on the band: dark but not see-through
+        let p = &e.px[((H - 3) * W + 500) * 4..((H - 3) * W + 500) * 4 + 4];
+        assert!(p[3] > 90, "the band: {p:?}");
+        // a pixel one past each end is band only (no colour)
+        let q = &e.px[((H - 1) * W + 23) * 4..((H - 1) * W + 23) * 4 + 4];
+        assert!(q[3] > 60 && q[0] < 5 && q[1] < 5 && q[2] < 5, "{q:?}");
+        // the line itself is nearly opaque even while it runs (dim)
+        assert!(e.alpha(500, H - 1) > 150, "{}", e.alpha(500, H - 1));
     }
 
     #[test]
@@ -859,7 +938,9 @@ mod tests {
         assert_eq!(e.segs.more_at, slots(1000.0, 7)[6]);
         // it is dashed: lit and dark by turns
         let x0 = e.segs.more_at.0 as usize;
-        assert!(e.alpha(x0 + 2, H - 1) > 50 && e.alpha(x0 + 9, H - 1) == 0);
+        // (on the dark band: between two dashes there's no colour)
+        let colour = |x: usize| e.px[((H - 1) * W + x) * 4..((H - 1) * W + x) * 4 + 3].iter().map(|&k| k as u32).max().unwrap();
+        assert!(colour(x0 + 2) > 50 && colour(x0 + 9) == 0);
         // hovering it says how many, and resting on it dismisses nothing
         e.mouse = Some((e.segs.more_at.0 + 40.0, H as f64 - 4.0));
         assert!(e.run(3.0).is_empty());
@@ -1023,6 +1104,11 @@ mod tests {
         (H - LOW as usize..H).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| e.alpha(x, y) as u32).sum()
     }
 
+    /// Its colour, not how covered it is: thread's dark band covers without adding light
+    fn glow(e: &Edge, x0: usize, x1: usize) -> u32 {
+        (H - LOW as usize..H).flat_map(|y| (x0..x1).map(move |x| (x, y))).map(|(x, y)| e.px[(y * W + x) * 4..(y * W + x) * 4 + 3].iter().map(|&k| k as u32).max().unwrap()).sum()
+    }
+
     #[test]
     fn every_look_draws_each_job_low_in_its_own_span_and_colour() {
         for look in crate::edge::LOOKS {
@@ -1063,7 +1149,7 @@ mod tests {
             let (mut left, mut then_right) = (false, false);
             for _ in 0..(7.0 * 30.0) as usize {
                 e.run(1.0 / 30.0);
-                let (l, r) = (light(&e, 24, 341) as f64, light(&e, 659, 976) as f64);
+                let (l, r) = (glow(&e, 24, 341) as f64, glow(&e, 659, 976) as f64);
                 assert!(l > 0.0 && r > 0.0, "{look}: lit all along while it runs");
                 left |= l > r * 1.12;
                 then_right |= left && r > l * 1.12;
@@ -1086,7 +1172,7 @@ mod tests {
             let jobs: Vec<Item> = (0..9).map(|i| job(&format!("j{i}"), "failed")).collect();
             let e = Edge::in_look(look, &jobs);
             assert_eq!(e.places().len(), 6);
-            let (a_job, more) = (light(&e, 30, 140), light(&e, 30 + 6 * 136, 140 + 6 * 136));
+            let (a_job, more) = (glow(&e, 30, 140), glow(&e, 30 + 6 * 136, 140 + 6 * 136));
             assert!(more > 0 && more * 3 < a_job * 2, "{look}: {more} against {a_job}");
         }
     }

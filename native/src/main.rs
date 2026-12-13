@@ -36,6 +36,11 @@ fn demo_apps() -> Vec<(String, [u8; 3])> {
     vec![("whatsapp".into(), [37, 211, 102]), ("gmail".into(), [234, 67, 53]), ("slack".into(), [150, 80, 200])]
 }
 
+/// The demo apps as the edge is told them, named for their tags
+fn demo_app_items() -> Vec<afterglow_native::edge::Item> {
+    demo_apps().into_iter().map(|(source, colour)| afterglow_native::edge::Item { name: source[..1].to_uppercase() + &source[1..], source, colour, kind: String::new() }).collect()
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let num = |i: usize, default: f32| args.get(i).and_then(|s| s.parse().ok()).unwrap_or(default);
@@ -512,12 +517,13 @@ fn edge_live(look: &str, side: &str, seconds: Option<f32>, jobs: bool) {
         told.lock().unwrap().push(source);
     });
     let strips = Strips::open(on_seen).unwrap_or_else(|e| fail(&e));
-    let mut items: Vec<Item> = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new(), name: String::new() }).collect();
+    let mut items: Vec<Item> = demo_app_items();
     if jobs {
-        // one failed and two at work, as the app sends them (jobs.rs)
+        // one failed and two at work, as the app sends them (jobs.rs), and the apps after them
         items = [("drift", "failed", [255, 70, 60]), ("render", "running", [190, 225, 255]), ("notes", "running", [190, 225, 255])]
             .iter()
             .map(|(name, kind, colour)| Item { source: format!("job:{name}"), colour: *colour, kind: kind.to_string(), name: name.to_string() })
+            .chain(demo_app_items())
             .collect();
     }
     let mut placed = Vec::new();
@@ -565,7 +571,7 @@ fn edge_live(look: &str, side: &str, seconds: Option<f32>, jobs: bool) {
         // seen ones come back after a while, so there's always something to try
         if items.len() < 3 && start.elapsed().as_secs() % 20 == 0 && !jobs {
             seen.lock().unwrap().clear();
-            items = demo_apps().into_iter().map(|(source, colour)| Item { source, colour, kind: String::new(), name: String::new() }).collect();
+            items = demo_app_items();
         }
     }
 }

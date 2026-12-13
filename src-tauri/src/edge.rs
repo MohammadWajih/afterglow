@@ -17,14 +17,14 @@
 // failed, needs you, running), for people who want the edge for their long
 // work and the wallpaper for messages.
 //
-// An app is a pool of light. A job is a hairline segment of its own
-// (native/src/edgejobs.rs), oldest first, so several at once can be told
-// apart; hovering one shows a tag with its name and state, and resting on it
-// a second dismisses that one segment. That takes it off the edge only
-// (`dismissed`): the job stays in the waiting-list corner and on the
-// wallpaper until it's answered or finished, and it's back on the edge when
-// its state changes. Resting on an app's light marks the app seen, as on
-// the wallpaper.
+// Each thing waiting is a segment of its own (native/src/edgejobs.rs): jobs
+// from the left, oldest first, then apps after a wider gap, so several at
+// once can be told apart; hovering one shows a tag with its name and state
+// (an app: waiting), and resting on it a second dismisses that one segment.
+// For a job that takes it off the edge only (`dismissed`): the job stays in
+// the waiting-list corner and on the wallpaper until it's answered or
+// finished, and it's back on the edge when its state changes. Resting on an
+// app's segment marks the app seen, as on the wallpaper.
 //
 // The "mark all as seen" shortcut (shortcuts.rs) takes everything off the
 // edge at once without marking anything seen (`clear`): jobs as above, and
@@ -196,8 +196,8 @@ pub fn pop(app: &AppHandle, source: &str) {
     }
 }
 
-/// One thing the edge shows: an app's light, or a job's segment (`kind`
-/// says its state, `name` what its tag calls it)
+/// One thing the edge shows, as a segment: an app's, or a job's (`kind`
+/// says its state, empty for an app; `name` what its tag calls it)
 #[derive(Clone, PartialEq, Debug)]
 #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
 struct Light {
@@ -207,17 +207,18 @@ struct Light {
     name: String,
 }
 
-fn app_light(l: Lantern) -> Light {
-    Light { source: l.source, colour: l.colour, kind: "", name: String::new() }
+fn app_light(app: &AppHandle, l: Lantern) -> Light {
+    let name = crate::apps::name_of(app, &l.source);
+    Light { source: l.source, colour: l.colour, kind: "", name }
 }
 
 fn job_light(j: crate::jobs::EdgeJob) -> Light {
     Light { source: j.source, colour: j.colour, kind: j.kind, name: j.name }
 }
 
-fn samples() -> Vec<Light> {
-    // names of their own: looking at a sample must not mark the real app seen
-    ["whatsapp", "slack", "gmail"].iter().map(|s| Light { source: format!("sample-{s}"), colour: crate::apps::own_colour(s), kind: "", name: String::new() }).collect()
+fn samples(app: &AppHandle) -> Vec<Light> {
+    // sources of their own: looking at a sample must not mark the real app seen
+    ["whatsapp", "slack", "gmail"].iter().map(|s| Light { source: format!("sample-{s}"), colour: crate::apps::own_colour(s), kind: "", name: crate::apps::name_of(app, s) }).collect()
 }
 
 /// The jobs still on the edge: not the ones dismissed there, unless their
@@ -278,11 +279,11 @@ fn tick(app: &AppHandle) {
     // whatever the edge shows
     let mut waiting = signals::lanterns(app);
     tray_icon(app, &cfg, &waiting);
-    // apps are lights; jobs have segments of their own, and only when the
-    // edge is how they tell you (Settings → jobs)
+    // apps here; jobs come from jobs.rs below, and only when the edge is how
+    // they tell you (Settings → jobs)
     waiting.retain(|l| cfg.shows(&l.source) && !l.source.starts_with(crate::jobs::PREFIX));
     {
-        // lights cleared from the edge stay off; an app no longer waiting is forgotten
+        // apps cleared from the edge stay off; an app no longer waiting is forgotten
         let mut hidden = edges.hidden.lock().unwrap();
         hidden.retain(|s| waiting.iter().any(|l| l.source == *s));
         waiting.retain(|l| !hidden.contains(&l.source));
@@ -290,7 +291,7 @@ fn tick(app: &AppHandle) {
     let job_lights = crate::jobs::tells(app).edge;
 
     let trying = edges.trying.lock().unwrap().is_some_and(|until| Instant::now() < until);
-    let mut items: Vec<Light> = if trying { samples() } else { waiting.into_iter().map(app_light).collect() };
+    let mut items: Vec<Light> = if trying { samples(app) } else { waiting.into_iter().map(|l| app_light(app, l)).collect() };
     if job_lights && trying {
         items.extend(crate::jobs::sample_jobs().into_iter().map(job_light));
     } else if job_lights && !crate::hover::quiet(app) {

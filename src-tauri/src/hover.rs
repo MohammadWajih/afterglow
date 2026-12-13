@@ -197,6 +197,8 @@ pub fn tick(app: &AppHandle) {
 /// One line of the "list" corner: something waiting
 #[derive(Serialize)]
 pub struct Waiting {
+    /// the app's source, or "job:<id>": what the pet says was seen
+    pub source: String,
     pub name: String,
     /// "#rrggbb"
     pub colour: String,
@@ -237,16 +239,21 @@ pub struct HoverState {
 
 fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
     let unread = app.state::<signals::Bus>().unread();
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
+    let jobs = crate::jobs::snapshot(app);
     signals::all_lanterns(app)
         .into_iter()
         .map(|l| {
             let job = l.source.starts_with(crate::jobs::PREFIX);
+            // a job: since it got to this state (the pet says how long ago)
+            let since = l.source.strip_prefix(crate::jobs::PREFIX).and_then(|id| jobs.iter().find(|j| j.id == id)).map_or(0, |j| now.saturating_sub(j.secs * 1000));
             Waiting {
                 name: crate::apps::name_of(app, &l.source),
                 colour: format!("#{:02x}{:02x}{:02x}", l.colour[0], l.colour[1], l.colour[2]),
                 count: if job { None } else { unread.get(&l.source).copied().filter(|n| *n > 0) },
                 kind: l.kind,
-                at: if job { 0 } else { crate::apps::get(app, &l.source).seen },
+                at: if job { since } else { crate::apps::get(app, &l.source).seen },
+                source: l.source,
             }
         })
         .collect()
@@ -285,6 +292,11 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
     // DeskPet: the cursor rested on the pet, so this finished job is seen (its id stays out of the log)
     if let Some(id) = action.strip_prefix("job-seen:") {
         signals::dismiss_lantern(app, format!("{}{id}", crate::jobs::PREFIX));
+        return Ok(String::new());
+    }
+    // DeskPet: the cursor rested on the pet, so this app is seen, as on the wallpaper
+    if let Some(source) = action.strip_prefix("lantern-seen:") {
+        signals::dismiss_lantern(app, source.to_string());
         return Ok(String::new());
     }
     // DeskPet: the pet was clicked, so its job's window comes forward

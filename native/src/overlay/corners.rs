@@ -134,7 +134,7 @@ fn mark_text(action: &str, st: &Value, s: &Shared) -> String {
     }
 }
 
-fn ago(at: f64) -> String {
+pub(super) fn ago(at: f64) -> String {
     if at <= 0.0 {
         return String::new();
     }
@@ -150,7 +150,7 @@ fn ago(at: f64) -> String {
     }
 }
 
-fn hex(s: &str) -> Option<Rgb> {
+pub(super) fn hex(s: &str) -> Option<Rgb> {
     let h = s.strip_prefix('#')?;
     if h.len() != 6 {
         return None;
@@ -159,7 +159,7 @@ fn hex(s: &str) -> Option<Rgb> {
     Some([(n >> 16) as f32, (n >> 8 & 255) as f32, (n & 255) as f32])
 }
 
-fn cut(s: &str, most: usize) -> String {
+pub(super) fn cut(s: &str, most: usize) -> String {
     s.chars().take(most).collect()
 }
 

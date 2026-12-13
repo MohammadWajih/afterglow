@@ -102,13 +102,15 @@ fn stand_in_state() -> serde_json::Value {
     let meeting = |mins: f64, title: &str| serde_json::json!({ "start": now + mins * 60_000.0, "end": now + (mins + 30.0) * 60_000.0, "title": title, "all_day": false, "day": "" });
     serde_json::json!({
         "quiet": std::env::args().any(|a| a == "--quiet"), "quiet_left": 52, "paused": false, "awake": false, "waiting": 2, "can_next": true,
-        "list": [{ "name": "WhatsApp", "colour": "#25d366", "count": 3, "kind": "", "at": now - 4.0 * 60_000.0 }, { "name": "Gmail", "colour": "#ea4335", "count": 12, "kind": "", "at": now - 70.0 * 60_000.0 }, { "name": "build the site", "colour": "#33ff99", "count": null, "kind": "done", "at": 0 }],
+        "list": [{ "source": "whatsapp", "name": "WhatsApp", "colour": "#25d366", "count": 3, "kind": "", "at": now - 4.0 * 60_000.0 }, { "source": "gmail", "name": "Gmail", "colour": "#ea4335", "count": 12, "kind": "", "at": now - 70.0 * 60_000.0 }, { "source": "job:site", "name": "build the site", "colour": "#33ff99", "count": null, "kind": "done", "at": now - 2.0 * 60_000.0 }],
+        "jobs": [{ "id": "site", "name": "build the site", "state": "done", "secs": 120, "ran": 30 }],
         "meetings": [meeting(-90.0, "standup"), meeting(12.0, "design review"), meeting(200.0, "1:1 with sam")], "calendar_status": "",
     })
 }
 
 /// --corners: the clock top right, hover corners on the left, a sample song bottom right.
-/// --clock style, --clock-hover, --corner-look white|green, --list calendar, --oled, --quiet
+/// --clock style, --clock-hover, --corner-look white|green, --list calendar, --oled, --quiet,
+/// --pet corner: the desk pet there (the sample song then stays away)
 fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
     let args: Vec<String> = std::env::args().collect();
     let has = |name: &str| args.iter().any(|a| a == name);
@@ -123,6 +125,10 @@ fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
     if has("--oled") {
         events.push(("oled", serde_json::json!({ "on": true, "rest": false })));
     }
+    if has("--pet") {
+        events.retain(|(name, _)| !name.starts_with("nowplaying"));
+        events.push(("deskpet", serde_json::json!({ "on": true, "pet": "blob", "corner": after("--pet", "bottom-right"), "show": "always" })));
+    }
     events
 }
 
@@ -132,7 +138,7 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
     // the walls' thread tells this one which app was seen through a channel
     let (seen_tx, seen_rx) = std::sync::mpsc::channel::<String>();
     let options = Options { scene: scene.name.into(), opts: opts.clone(), monitors, behind_icons, fps: 20, stats: true };
-    let calls = wall::Calls { seen: Box::new(move |source| drop(seen_tx.send(source.to_string()))), state: Box::new(stand_in_state), act: Box::new(|action| Ok(action.to_string())), toggle: Box::new(|| println!("pause / play")) };
+    let calls = wall::Calls { seen: Box::new(move |source| drop(seen_tx.send(source.to_string()))), state: Box::new(stand_in_state), act: Box::new(|action| { println!("act: {action}"); Ok(action.to_string()) }), toggle: Box::new(|| println!("pause / play")) };
     let walls = Walls::open(options, calls).unwrap_or_else(|e| fail(&e));
     match walls.wait_ready(Duration::from_secs(20)) {
         Ok(card) => println!("drawing on {card}"),

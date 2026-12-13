@@ -58,14 +58,23 @@ Jobs are the pet's heartbeat, using the states jobs report:
 - **Quiet hours** -> pet sleeps, no matter what
 
 Jobs are not the only input: waiting messages and calendar can nudge
-the pet (ears perk, bubble shows "3 waiting"), under a strict priority
+the pet (ears perk, the bubble names them), under a strict priority
 so it never looks confused:
 
 **needs-you > failed > done > working > waiting > idle**, with sleep
 winning only during quiet hours. One clear mood at a time.
 
-Speech bubbles only ever show job names, states, and counts — never
-message or prompt content. Same privacy rule as the rest of AfterGlow.
+Speech bubbles only ever show job and app names, states, and counts —
+never message or prompt content. Same privacy rule as the rest of
+AfterGlow.
+
+The bubble names what's waiting rather than counting it (picked as C from
+`docs/ideas/pet-bubble-mockup.html`, 2026-12-13), each name with a dot in
+its colour: "WhatsApp waiting", "deploy finished", or the first two and
+"+N". Rest the cursor on the pet and a list of everything waiting opens
+beside it (above it in a bottom corner, under it in a top one, so the
+pets don't move), with how long ago; resting on for 1.6 s marks it all
+seen, apps included, except a job that needs you.
 
 ## Dance
 
@@ -94,9 +103,9 @@ Decided after playing the side-by-side prototype: **the party grows** — a gues
   across the room.
 - Each pet mirrors its own job: one typing, one looking up with `?`,
   one drooping. No single mood represents everything.
-- The bubble follows priority, not recency. Two jobs needing you:
-  "build + tests needs you". One finishes while others run:
-  "build finished. 2 still running."
+- The bubble follows priority, not recency: needs you, failed, finished,
+  then apps. Two things: both named with their dots. One finishes while
+  others run: "build finished. 2 still running."
 - Cap the party at 3–4 pets; beyond that, a `+2` badge on the last pet.
 
 Details to decide in the real version:
@@ -129,8 +138,8 @@ states; the job endpoint already carries them.
   something else is swaps the two. Its options (which pet, always or on
   hover) are listed there.
 - A finished or failed job keeps its pet for 15 minutes, or until the
-  cursor rests on the pet for 0.8 s (the job is then seen, as on its
-  light). It moves for the first few seconds, then holds its pose. After
+  cursor rests on the pet for 1.6 s (the job is then seen, as on its
+  light; the list that opens first can be read). It moves for the first few seconds, then holds its pose. After
   the 15 minutes the pet leaves and the job still counts as waiting.
 - Show: always, or only while the cursor is in the pet's corner (it comes
   after half a second and goes a second after the cursor leaves, like the

@@ -162,7 +162,8 @@ fn line(show: &Show) -> Rgb {
 /// The pets it came out with, `clock` seconds into their moves
 fn party(show: &Show, clock: f64) -> Party {
     let jobs: Vec<Job> = show.jobs.iter().map(|(id, name, state)| Job::stepping(id, name, state)).collect();
-    Party::of(&show.pet, &jobs, 0, false, clock)
+    let waiting = crate::overlay::pet::waiting_of(&[], &jobs, crate::overlay::epoch_ms());
+    Party::of(&show.pet, &jobs, &waiting, false, clock)
 }
 
 /// Draw the party `clock` seconds into its moves, at the monitor's scale
@@ -170,7 +171,8 @@ fn picture(ty: &mut Type, show: &Show, clock: f64) -> (String, Picture) {
     let d = show.area.scale.max(0.5);
     let party = party(show, clock);
     let wall = show.colours.map(|c| c.map(|v| v as f32));
-    let (written, spans) = party.write(ty, d, wall, 0, sides(&show.corner).0);
+    let (right, bottom) = sides(&show.corner);
+    let (written, spans) = party.write(ty, d, wall, 0, right, bottom);
     // the box round the text, and room for the text's glow where it reaches further
     let (gx, gy) = (GROW.0 * d, GROW.1 * d);
     let (ox, oy) = (gx.max(written.pad).ceil() + 2.0, gy.max(written.pad).ceil() + 2.0);

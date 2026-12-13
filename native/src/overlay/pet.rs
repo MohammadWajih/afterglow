@@ -221,42 +221,94 @@ fn party_order(main: &str) -> Vec<&'static str> {
 /// width, and one height per species. Adding a species is one more arm here.
 fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
     match (species, mood) {
-        ("duck", Mood::Idle) => &["   __    \n<(o )___ \n ( ._>  /\n  `----' ", "   __    \n<(- )___ \n ( ._>  /\n  `----' "],
-        ("duck", Mood::Working) => &["   __         \n<(o )___      \n ( ._>  /[__] \n  `----'      ","   __         \n<(o )___      \n ( ._>  / [__]\n  `----'      "],
-        ("duck", Mood::Needs) => &["   __  ? \n<(O )___ \n ( ._>  /\n  `----' ", "   __   ?\n<(O )___ \n ( ._>  /\n  `----' "],
-        ("duck", Mood::Done) => &[" \\  __  /  \n  <(o )___ \n   ( ._>  /\n    `----' ", "  \\ __ /   \n  <(^ )___ \n   ( ._>  /\n    `----' "],
+        ("duck", Mood::Idle) => &[
+            "        __      \n     <(o )___   \n      ( ._>  /  \n       `----'   ",
+            "        __      \n     <(- )___   \n      ( ._>  /  \n       `----'   ",
+        ],
+        ("duck", Mood::Working) => &[
+            "        __      \n     <(o )___   \n[__]  ( ._>  /  \n       `----'   ",
+            "        __      \n     <(o )___   \n [__] ( ._>  /  \n       `----'   ",
+        ],
+        ("duck", Mood::Needs) => &[
+            "     ?  __      \n     <(O )___   \n      ( ._>  /  \n       `----'   ",
+            "    ?   __      \n     <(O )___   \n      ( ._>  /  \n       `----'   ",
+        ],
+        ("duck", Mood::Done) => &[
+            "    \\  __  /    \n     <(o )___   \n      ( ._>  /  \n       `----'   ",
+            "     \\ __ /     \n     <(^ )___   \n      ( ._>  /  \n       `----'   ",
+        ],
         ("duck", Mood::Dance) => &[
-            " *  __      \n  <(o )___  \n \\ ( ._>  / \n    `----'  ",
-            "    __  *   \n  <(^ )___  \n   ( ._>  /\\\n    `----'  ",
-            " *  __      \n  <(o )___  \n   ( ._>  //\n    `----'  ",
-            "    __      \n  <(^ )___ *\n \\ ( ._>  / \n    `----'  ",
+            "    *  __       \n     <(o )___   \n    \\ ( ._>  /  \n       `----'   ",
+            "       __  *    \n     <(^ )___   \n      ( ._>  /\\ \n       `----'   ",
+            "    *  __       \n     <(o )___   \n      ( ._>  // \n       `----'   ",
+            "       __       \n     <(^ )___ * \n    \\ ( ._>  /  \n       `----'   ",
         ],
-        ("duck", Mood::Failed) => &["   __    \n<(x )___ \n ( ._.  \\\n  `----' "],
-        ("duck", Mood::Sleep) => &["   __  z \n<(- )___z\n ( ._>  /\n  `----' ", "   __   z\n<(- )___ \n ( ._>  /\n  `----' "],
-        ("blob", Mood::Idle) => &["  .---.  \n ( o o ) \n (  _  ) \n  `---'  ", "  .---.  \n ( - - ) \n (  _  ) \n  `---'  "],
-        ("blob", Mood::Working) => &["  .---.      \n ( o o )     \n (  _  )[__] \n  `---'      ", "  .---.      \n ( o o )     \n (  _ )[__]  \n  `---'      "],
-        ("blob", Mood::Needs) => &["  .---. ? \n ( O O )  \n (  o  )  \n  `---'   ", "  .---.  ?\n ( O O )  \n (  o  )  \n  `---'   "],
-        ("blob", Mood::Done) => &[" \\.---./  \n  ( ^ ^ ) \n  (  v  ) \n   `---'  ", "  .---.   \n\\( ^ ^ )/ \n (  v  )  \n  `---'   "],
+        ("duck", Mood::Failed) => &[
+            "        __      \n     <(x )___   \n      ( ._.  \\  \n       `----'   ",
+        ],
+        ("duck", Mood::Sleep) => &[
+            "    z   __      \n   z <(- )___   \n      ( ._>  /  \n       `----'   ",
+            "   z    __      \n     <(- )___   \n      ( ._>  /  \n       `----'   ",
+        ],
+        ("blob", Mood::Idle) => &[
+            "   .---.      \n  ( o o )     \n  (  _  )     \n   `---'      ",
+            "   .---.      \n  ( - - )     \n  (  _  )     \n   `---'      ",
+        ],
+        ("blob", Mood::Working) => &[
+            "   .---.      \n  ( o o )     \n  (  _  )[__] \n   `---'      ",
+            "   .---.      \n  ( o o )     \n  (  _  ) [__]\n   `---'      ",
+        ],
+        ("blob", Mood::Needs) => &[
+            "   .---. ?    \n  ( O O )     \n  (  o  )     \n   `---'      ",
+            "   .---.  ?   \n  ( O O )     \n  (  o  )     \n   `---'      ",
+        ],
+        ("blob", Mood::Done) => &[
+            " \\.---./      \n  ( ^ ^ )     \n  (  v  )     \n   `---'      ",
+            "   .---.      \n \\( ^ ^ )/    \n  (  v  )     \n   `---'      ",
+        ],
         ("blob", Mood::Dance) => &[
-            " * .---.   \n  ( ^ ^ )  \n\\ (  v  ) /\n   `---'   ",
-            "   .---. * \n  ( ^ ^ )  \n / (  v  )\\\n   `---'   ",
-            "  .-----.  \n (  ^ ^  ) \n (   v   ) \n  `-----'  ",
-            "   .---.   \n  ( ^ ^ ) *\n\\ (  v  )/ \n   `---'   ",
+            " * .---.      \n  ( ^ ^ )     \n\\ (  v  ) /   \n   `---'      ",
+            "   .---. *    \n  ( ^ ^ )     \n / (  v  )\\   \n   `---'      ",
+            "  .-----.     \n (  ^ ^  )    \n (   v   )    \n  `-----'     ",
+            "   .---.      \n  ( ^ ^ ) *   \n\\ (  v  )/    \n   `---'      ",
         ],
-        ("blob", Mood::Failed) => &["  .---.  \n ( x x ) \n (  ~  ) \n  `---'  "],
-        ("blob", Mood::Sleep) => &["  .---. z \n ( - - ) z\n (  _  )  \n  `---'   ", "  .---.  z\n ( - - )  \n (  _  )  \n  `---'   "],
-        ("robot", Mood::Idle) => &["  [o_o]  \n  /|_|\\  \n   | |   \n  _| |_  ", "  [-_-]  \n  /|_|\\  \n   | |   \n  _| |_  "],
-        ("robot", Mood::Working) => &["  [o_o]     \n  /|_|\\     \n   | | [__] \n  _| |_     ", "  [o_o]     \n  /|_|\\     \n   | |[__]  \n  _| |_     "],
-        ("robot", Mood::Needs) => &["  [O_O] ? \n  /|_|\\   \n   | |    \n  _| |_   ", "  [O_O]  ?\n  /|_|\\   \n   | |    \n  _| |_   "],
-        ("robot", Mood::Done) => &[" \\[o_o]/ \n   |_|   \n   | |   \n  _| |_  ", "  [^_^]  \n \\/|_|\\/ \n   | |   \n  _| |_  "],
+        ("blob", Mood::Failed) => &[
+            "   .---.      \n  ( x x )     \n  (  ~  )     \n   `---'      ",
+        ],
+        ("blob", Mood::Sleep) => &[
+            "   .---. z    \n  ( - - ) z   \n  (  _  )     \n   `---'      ",
+            "   .---.  z   \n  ( - - )     \n  (  _  )     \n   `---'      ",
+        ],
+        ("robot", Mood::Idle) => &[
+            "  [o_o]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+            "  [-_-]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+        ],
+        ("robot", Mood::Working) => &[
+            "  [o_o]     \n  /|_|\\     \n   | | [__] \n  _| |_     ",
+            "  [o_o]     \n  /|_|\\     \n   | |[__]  \n  _| |_     ",
+        ],
+        ("robot", Mood::Needs) => &[
+            "  [O_O] ?   \n  /|_|\\     \n   | |      \n  _| |_     ",
+            "  [O_O]  ?  \n  /|_|\\     \n   | |      \n  _| |_     ",
+        ],
+        ("robot", Mood::Done) => &[
+            " \\[o_o]/    \n   |_|      \n   | |      \n  _| |_     ",
+            "  [^_^]     \n \\/|_|\\/    \n   | |      \n  _| |_     ",
+        ],
         ("robot", Mood::Dance) => &[
-            "\\ [o_o]  * \n   |_|     \n  / | \\    \n  _| |_    ",
-            " * [o_o] / \n   |_|     \n  \\ | /    \n  _| |_    ",
-            "  \\[o_o]/  \n   |_|     \n   | |     \n  _/ \\_    ",
-            "  [^_^] *  \n \\/|_|\\/   \n   | |     \n  _| |_    ",
+            "*\\[o_o]     \n   |_|\\     \n   | |      \n  _| |_     ",
+            "  [o_o]/ *  \n  /|_|      \n   | |      \n  _| |_     ",
+            " \\[^_^]/    \n   |_|      \n   | |      \n  _/ \\_     ",
+            "  [^_^]   * \n \\/|_|\\/    \n   | |      \n  _| |_     ",
         ],
-        ("robot", Mood::Failed) => &["  [x_x]  \n  /|_|\\  \n   | |   \n  _| |_  ", "  [x_x]  \n  \\|_|/  \n   | |   \n  _| |_  "],
-        ("robot", Mood::Sleep) => &["  [-_-] z \n  /|_|\\ z \n   | |    \n  _| |_   ", "  [-_-]  z\n  /|_|\\   \n   | |    \n  _| |_   "],
+        ("robot", Mood::Failed) => &[
+            "  [x_x]     \n  /|_|\\     \n   | |      \n  _| |_     ",
+            "  [x_x]     \n  \\|_|/     \n   | |      \n  _| |_     ",
+        ],
+        ("robot", Mood::Sleep) => &[
+            "  [-_-] z   \n  /|_|\\ z   \n   | |      \n  _| |_     ",
+            "  [-_-]  z  \n  /|_|\\     \n   | |      \n  _| |_     ",
+        ],
         // aftey, a glowing orb, six rows tall where the others are four: its light breathes between
         // the specks inside it and the halo round it, its middle says how things are (a spinner while
         // working), it floats (the row under it is empty) and comes down to the ground to sleep or fail
@@ -292,18 +344,35 @@ fn frames(species: &str, mood: Mood) -> &'static [&'static str] {
             "              z\n     .---.     \n   .'     `.   \n   |  (-)  |   \n   `.     .'   \n     `---'     ",
         ],
         // the cat (and anything unknown): blush cheeks, > w <, ( u u ) paws
-        (_, Mood::Working) => &["  /\\_/\\     \n (=o.o=)~   \n  > w <     \n ( u u )[__]", "  /\\_/\\     \n (=o.o=)~   \n  > w <     \n (uu  )[__] "],
-        (_, Mood::Needs) => &["  /\\_/\\  ? \n (=O.O=)~  \n  > w <    \n ( u u )   ", "  /\\_/\\   ?\n (=O.O=)~  \n  > w <    \n ( u u )   "],
-        (_, Mood::Done) => &["\\ /\\_/\\ /  \n (=^o^=)~  \n  > w <    \n ( u u )   ", " \\/\\_/\\/   \n (=^o^=)~  \n  > w <    \n ( u u )   "],
-        (_, Mood::Dance) => &[
-            "\\  /\\_/\\  * \n  (=^o^=)~  \n   > w <    \n  ( u  u )  ",
-            " *  /\\_/\\ / \n   (=^o^=)~ \n    > w <   \n   (  u u)  ",
-            "\\  /\\_/\\    \n  (=^o^=)~ *\n   > w <    \n  (u   u )  ",
-            "   /\\_/\\  * \n  (=^o^=)~  \n   > w <    \n  ( u u )   ",
+        (_, Mood::Working) => &[
+            "  /\\_/\\     \n (=o.o=)~   \n  > w <     \n ( n u )[__]",
+            "  /\\_/\\     \n (=o.o=)~   \n  > w <     \n ( u n )[__]",
         ],
-        (_, Mood::Failed) => &["  /\\_/\\    \n (=;.;=)~  \n  > ~ <    \n ( u u )   "],
-        (_, Mood::Sleep) => &["  /\\_/\\  z \n (=-.-=)~ z\n  > w <    \n ( u u )   ", "  /\\_/\\   z\n (=-.-=)~  \n  > w <    \n ( u u )   "],
-        _ => &["  /\\_/\\    \n (=o.o=)~  \n  > w <    \n ( u u )   ", "  /\\_/\\    \n (=-.-=)~  \n  > w <    \n ( u u )   "],
+        (_, Mood::Needs) => &[
+            "  /\\_/\\  ?  \n (=O.O=)~   \n  > w <     \n ( u u )    ",
+            "  /\\_/\\   ? \n (=O.O=)~   \n  > w <     \n ( u u )    ",
+        ],
+        (_, Mood::Done) => &[
+            "\\ /\\_/\\ /   \n (=^o^=)~   \n  > w <     \n ( u u )    ",
+            " \\/\\_/\\/    \n (=^o^=)~   \n  > w <     \n ( u u )    ",
+        ],
+        (_, Mood::Dance) => &[
+            "\\ /\\_/\\  *  \n (=^o^=)~   \n  > w <     \n ( u u )    ",
+            "   /\\_/\\ /  \n  (=^o^=)~  \n   > w <    \n  ( u u )   ",
+            "  /\\_/\\     \n (=^o^=)~ * \n  > w <     \n (u   u)    ",
+            "  /\\_/\\  *  \n (=^o^=)~   \n  > w <     \n ( u u )    ",
+        ],
+        (_, Mood::Failed) => &[
+            "  /\\_/\\     \n (=;.;=)~   \n  > ~ <     \n ( u u )    ",
+        ],
+        (_, Mood::Sleep) => &[
+            "  /\\_/\\  z  \n (=-.-=)~ z \n  > w <     \n ( u u )    ",
+            "  /\\_/\\   z \n (=-.-=)~   \n  > w <     \n ( u u )    ",
+        ],
+        _ => &[
+            "  /\\_/\\     \n (=o.o=)~   \n  > w <     \n ( u u )    ",
+            "  /\\_/\\     \n (=-.-=)~   \n  > w <     \n ( u u )    ",
+        ],
     }
 }
 
@@ -731,6 +800,14 @@ mod tests {
                 // corner a wider frame would push the pet sideways as it moves
                 let wide: Vec<usize> = sheet.iter().map(|f| f.lines().next().map_or(0, |l| l.len())).collect();
                 assert!(wide.iter().all(|w| *w == wide[0]), "{species} {mood:?} frames differ in width: {wide:?}");
+            }
+            // and one width for every mood of a species, or the pet jumps
+            // sideways in a right-hand corner when its job changes state
+            let wide = frames(species, Mood::Idle)[0].lines().next().unwrap().len();
+            for mood in [Mood::Working, Mood::Needs, Mood::Done, Mood::Dance, Mood::Failed, Mood::Sleep] {
+                for frame in frames(species, mood) {
+                    assert_eq!(frame.lines().next().unwrap().len(), wide, "{species} {mood:?} is not as wide as its idle");
+                }
             }
         }
     }

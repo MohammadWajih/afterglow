@@ -97,6 +97,10 @@ impl Offscreen {
         let fits = w.max(h) <= self.gpu_max();
         match usable {
             Ok(true) if fits => Ok(Use::Gpu),
+            // no device to draw on (the walls are asleep, and Settings never
+            // makes its own): the CPU, even with Rendering set to GPU, which
+            // is about the walls; a card left blank helps no one
+            Err(_) if cpu => Ok(Use::Cpu),
             _ if cpu && wants != Some("gpu") => Ok(Use::Cpu),
             Ok(_) if fits => Ok(Use::Gpu),
             Ok(_) => Err(format!("{w}x{h} is larger than the graphics card draws ({} px a side) and {} has no CPU version", self.gpu_max(), scene.name)),
@@ -527,6 +531,16 @@ mod tests {
             assert!(changed(0, w / 3, h * 2 / 3, h) > 20, "{render}: no list bottom left");
             assert_eq!(changed(w * 2 / 5, w * 3 / 5, h * 2 / 5, h * 3 / 5), 0, "{render}: the middle changed");
         }
+    }
+
+    /// With the walls asleep there is no device to share: a still is drawn on
+    /// the CPU even when Rendering says GPU (the owner's cards stayed blank)
+    #[test]
+    fn a_still_without_the_walls_device_uses_the_cpu_even_set_to_gpu() {
+        let mut off = Offscreen { gpu: Some(Err("the wallpapers aren't drawn on the graphics card now".into())) };
+        let shot = off.still("jellyfish", &opts(&[("render", "gpu")]), 480, 270, 1.0, 40.0).unwrap();
+        assert_eq!(shot.rgba.len(), 480 * 270 * 4);
+        assert!(shot.rgba.chunks(4).any(|p| p[0] > 20 || p[1] > 20 || p[2] > 20), "a blank picture");
     }
 
     #[test]

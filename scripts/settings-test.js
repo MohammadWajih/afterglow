@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "vite";
 import puppeteer from "puppeteer-core";
 
-const PAGES = ["wallpaper", "corners", "edge", "apps", "awake", "jobs", "activity", "performance", "general", "welcome"];
+const PAGES = ["wallpaper", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general", "welcome"];
 
 function findBrowser() {
   const candidates = [

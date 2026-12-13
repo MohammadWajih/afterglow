@@ -42,7 +42,7 @@ For buttons such as a Stream Deck's: POST to `/command` instead.
 
 ## Jobs
 
-For long work (switch it on in Settings → jobs): POST to `/job` when it starts and when it ends, with the same id. Coding agents (Claude Code, Codex, Gemini, Cursor, opencode, Aider) have connectors of their own: [agents.md](agents.md).
+For long work (switch it on in Settings → jobs): POST to `/job` when it starts and when it ends, with the same id. Coding agents (Claude Code, Codex, Gemini, Cursor, opencode, Aider) have connectors of their own, in Settings → agents: [agents.md](agents.md).
 
 ```sh
 curl -X POST http://127.0.0.1:47811/job -d '{"id":"render-1","name":"render","state":"start"}'

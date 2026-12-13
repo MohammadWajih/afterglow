@@ -715,6 +715,7 @@ table.apps {
 #page-performance [hidden],
 #page-awake [hidden],
 #page-jobs [hidden],
+#page-agents [hidden],
 #page-activity [hidden],
 #page-corners [hidden] {
   display: none !important;
@@ -2066,7 +2067,11 @@ button.small {
   align-items: center;
   gap: 10px 14px;
 }
-/* jobs: a tool to connect, as a row */
+/* agents: the connectors, one column */
+.agents-col {
+  max-width: 620px;
+}
+/* agents: a tool to connect, as a row */
 .conn-row {
   display: flex;
   align-items: center;

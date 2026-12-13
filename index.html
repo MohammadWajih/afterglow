@@ -29,6 +29,7 @@
         <h2 class="side-head" id="side-aware">aware</h2>
         <ul aria-labelledby="side-aware">
           <li><a href="#apps" data-page="apps"><span>apps</span> <i></i></a></li>
+          <li><a href="#agents" data-page="agents"><span>agents</span> <i></i></a></li>
           <li><a href="#awake" data-page="awake"><span>awake</span> <i></i></a></li>
           <li><a href="#jobs" data-page="jobs"><span>jobs</span> <i></i></a></li>
         </ul>
@@ -363,6 +364,32 @@
           <p class="hint" id="edge-note" role="status"></p>
         </section>
 
+        <!-- agents (src/jobspage.js too: the same state as jobs) -->
+        <section id="page-agents" data-page="agents" hidden>
+          <h2>agents</h2>
+          <p class="dim hint">Coding agents report their work to AfterGlow: running, needs you, done or failed. Connect the ones you use. AfterGlow adds its lines beside your own settings and puts the file back exactly when you disconnect.</p>
+          <p class="hint" id="agents-off" hidden>Jobs are off, so a connected agent lights nothing up yet. <button type="button" class="small" id="agents-jobs-on">turn jobs on</button></p>
+          <div class="agents-col">
+            <h3 class="sub">connect</h3>
+            <div class="app-list">
+              <div class="conn-row"><b>Claude Code</b> <span class="dim" id="jobs-claude-state" role="status"></span> <button type="button" id="jobs-claude">connect</button></div>
+              <!-- Codex, Gemini, Cursor, opencode, Aider (agents.rs): filled by jobspage.js -->
+              <div id="jobs-agents"></div>
+            </div>
+            <details class="advanced">
+              <summary>what connecting Claude Code does</summary>
+              <p class="dim hint">It adds hooks to ~/.claude/settings.json, beside any you have, and keeps a copy of the file. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
+            </details>
+            <details class="advanced">
+              <summary>what connecting the other agents does</summary>
+              <div id="jobs-agents-about"></div>
+              <p class="dim hint">Each change sits beside your own settings, with a copy of the file as it was kept next to it (.before-afterglow), and disconnect takes out exactly what was added. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
+            </details>
+          </div>
+          <p class="dim hint">What a job does once it reports (the edge, the desk pet, rules) is on <a href="#jobs">jobs</a>.</p>
+          <p class="hint" id="agents-note" role="status"></p>
+        </section>
+
         <!-- jobs (src/jobspage.js) -->
         <section id="page-jobs" data-page="jobs" hidden>
           <h2>jobs</h2>
@@ -371,7 +398,7 @@
             <div class="sl-what"><b id="jobs-title"></b><span id="jobs-sub"></span></div>
             <button type="button" class="sl-switch" id="jobs-act" role="switch" aria-checked="false"><span class="sw-word">off</span><span class="track" aria-hidden="true"></span></button>
           </div>
-          <p class="dim hint">Long work, like a build, a render or a coding agent, lights up when it's done (green), failed (red) or needs you (amber).</p>
+          <p class="dim hint">Long work, like a build, a render or a coding agent, lights up when it's done (green), failed (red) or needs you (amber). Connect coding agents on <a href="#agents">agents</a>.</p>
           <div id="jobs-more" class="cols">
             <div class="col">
             <h3 class="sub">now</h3>
@@ -397,21 +424,8 @@
             </div>
             <div class="col">
 
-            <h3 class="sub">connect your tools</h3>
-            <div class="app-list">
-              <div class="conn-row"><b>Claude Code</b> <span class="dim" id="jobs-claude-state" role="status"></span> <button type="button" id="jobs-claude">connect</button></div>
-              <!-- Codex, Gemini, Cursor, opencode, Aider (agents.rs): filled by jobspage.js -->
-              <div id="jobs-agents"></div>
-            </div>
-            <details class="advanced">
-              <summary>what connecting Claude Code does</summary>
-              <p class="dim hint">It adds hooks to ~/.claude/settings.json, beside any you have, and keeps a copy of the file. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
-            </details>
-            <details class="advanced">
-              <summary>what connecting the other agents does</summary>
-              <div id="jobs-agents-about"></div>
-              <p class="dim hint">Each change sits beside your own settings, with a copy of the file as it was kept next to it (.before-afterglow), and disconnect takes out exactly what was added. AfterGlow reads only which session, its folder's name and what happened, never your prompts, and can't allow or block anything.</p>
-            </details>
+            <h3 class="sub">from scripts</h3>
+            <p class="dim hint">Coding agents connect on <a href="#agents">agents</a>. Anything else can report a job too:</p>
             <details class="advanced">
               <summary>terminal: light up any command (aglow)</summary>
               <p class="dim hint">Add this <span id="jobs-where"></span>, then put aglow in front of a long command: <code>aglow cargo build</code></p>

@@ -5,7 +5,7 @@
 // notification command. Claude Code's (claude.rs) came first and stands on
 // its own; what the connectors share is here:
 //
-//   - the list for Settings → jobs (`rows`) and its connect switch
+//   - the list for Settings → agents (`rows`) and its connect switch
 //   - where a report goes once a connector has read it (`hear`): the
 //     endpoint's POST /hook/<agent>
 //   - the command a hook runs, which hands the agent's event to that
@@ -722,7 +722,7 @@ pub fn json_status(dir: Option<PathBuf>, file: &str, connected: &dyn Fn(&Value) 
     }
 }
 
-// ---- Settings → jobs ----
+// ---- Settings → agents ----
 
 #[derive(Serialize)]
 pub struct Row {

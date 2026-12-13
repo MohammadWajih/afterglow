@@ -1,6 +1,6 @@
 # Coding agents as jobs
 
-A coding agent can report to AfterGlow as a [job](signals.md): running, needs you, done, failed. That lights its lantern, the edge light and the [desk pet](deskpet.md). Each agent has its own connector, because each has its own way to say what it's doing. Connect and disconnect them in **Settings → jobs**.
+A coding agent can report to AfterGlow as a [job](signals.md): running, needs you, done, failed. That lights its lantern, the edge light and the [desk pet](deskpet.md). Each agent has its own connector, because each has its own way to say what it's doing. Connect and disconnect them in **Settings → agents**.
 
 | Agent | How it's connected | Running | Needs you | Done | Failed |
 |---|---|---|---|---|---|

@@ -32,6 +32,10 @@ export function states({ settings: s, apps, unread, awake, jobs, playing, hover 
     else if (n("done")) out.jobs = [`${n("done")} done`, true];
     else out.jobs = ["on", true];
   }
+  if (jobs) {
+    const on = (jobs.claude === "on" ? 1 : 0) + (jobs.agents ?? []).filter((a) => a.status === "on").length;
+    out.agents = on ? [`${on} connected`, true] : ["none", false];
+  }
   if (awake) {
     const picked = s?.awake?.apps?.length ?? 0;
     if (awake.error) out.awake = ["failed", false];

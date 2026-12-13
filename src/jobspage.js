@@ -1,6 +1,6 @@
-// Settings → jobs (jobs.rs, claude.rs, agents.rs): what's running, what
-// connects to it (Claude Code and five other coding agents, a terminal
-// helper, any script) and what it does.
+// Settings → jobs and Settings → agents (jobs.rs, claude.rs, agents.rs): what's
+// running and what it does (jobs), and the coding agents that report to it
+// (agents: Claude Code and five others). One state for both pages.
 // Refreshed every 2 s while the page is open.
 
 import { esc } from "./appspage.js";
@@ -49,7 +49,18 @@ export const HELPERS = {
 /** Returns { show(saved) } */
 export function startJobs({ invoke, inApp }) {
   const page = $("#page-jobs");
-  const note = $("#jobs-note");
+  const agentsPage = $("#page-agents");
+  // a message goes on the page that's showing
+  const notes = { jobs: $("#jobs-note"), agents: $("#agents-note") };
+  const here = () => (agentsPage.hidden ? notes.jobs : notes.agents);
+  const note = {
+    get textContent() {
+      return here().textContent;
+    },
+    set textContent(t) {
+      here().textContent = t;
+    },
+  };
   const helper = /Mac/.test(navigator.userAgent) ? HELPERS.sh : HELPERS.powershell;
   let cfg = { ...DEFAULTS };
   let claude = "off";
@@ -66,6 +77,7 @@ export function startJobs({ invoke, inApp }) {
     $("#jobs-awake").checked = cfg.awake;
     $("#jobs-after").value = String(cfg.after);
     $("#jobs-more").hidden = !cfg.on;
+    $("#agents-off").hidden = cfg.on;
     paintStatus();
   }
   // the status line: off, or the most urgent job (needs you, failed, running, done)
@@ -99,6 +111,7 @@ export function startJobs({ invoke, inApp }) {
     attempt(invoke("set_jobs", { jobs: cfg }), () => ((cfg = before), paint()), note).then(refresh);
   }
   $("#jobs-act").addEventListener("click", () => change({ on: !cfg.on }));
+  $("#agents-jobs-on").addEventListener("click", () => change({ on: true }));
   $("#jobs-awake").addEventListener("change", (e) => change({ awake: e.target.checked }));
   $("#jobs-after").addEventListener("change", (e) => change({ after: Number(e.target.value) }));
   for (const b of page.querySelectorAll("[data-try]")) b.addEventListener("click", () => attempt(invoke("try_job", { state: b.dataset.try }), () => {}, note).then(refresh));
@@ -149,7 +162,7 @@ export function startJobs({ invoke, inApp }) {
   });
 
   async function refresh() {
-    if (page.hidden) return;
+    if (page.hidden && agentsPage.hidden) return;
     try {
       const s = await invoke("jobs_state");
       claude = s.claude;

@@ -330,7 +330,7 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["welcome", "wallpaper", "corners", "edge", "apps", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
 if (!location.hash && window.__AFTERGLOW_PAGE__ && PAGES.includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
 let welcomePage = null; // made further down

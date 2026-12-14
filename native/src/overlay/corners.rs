@@ -463,13 +463,8 @@ impl Corner {
         let ink = inks(s, wall);
 
         // which corner the cursor is in, if it has an action and isn't the clock's or the card's
-        // A list's corner is as big in the top row as in the bottom one: with
-        // things waiting its list is a place to rest too (below), but "nothing
-        // waiting" is one short line, which left it the top's smaller zone
-        let listy = |c: &String| matches!(h.corners.get(c).map(String::as_str), Some("list" | "calendar"));
         let mut here = cursor.filter(|_| h.on && !h.corners.is_empty()).and_then(|at| {
-            let corner = super::layout::corner_at(view, at, (ZONE_W, ZONE_TOP, ZONE_BOTTOM))
-                .or_else(|| super::layout::corner_at(view, at, (ZONE_W, ZONE_BOTTOM, ZONE_BOTTOM)).filter(listy))?;
+            let corner = super::layout::corner_at(view, at, (ZONE_W, ZONE_TOP, ZONE_BOTTOM))?;
             (h.corners.contains_key(&corner) && !s.taken(&corner)).then_some(corner)
         });
         // a list that's up belongs to its corner: the cursor on it stays there

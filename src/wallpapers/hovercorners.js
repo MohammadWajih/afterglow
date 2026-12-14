@@ -333,13 +333,9 @@ export function hoverCorners(frames, prefs = {}, { state, act, taken = () => [],
     if (!p) return null;
     const left = p.x >= fr.x && p.x < fr.x + ZONE_W;
     const right = p.x >= fr.x + fr.w - ZONE_W && p.x < fr.x + fr.w;
-    const side = left ? "left" : right ? "right" : "";
-    // a list's corner reaches as far down in the top row as a bottom corner
-    // does up (as on the desktop: "nothing waiting" is one short line)
-    const listy = ["list", "calendar"].includes(cfg.corners?.["top-" + side]);
-    const top = p.y >= fr.y && p.y < fr.y + (listy ? ZONE_BOTTOM : ZONE_TOP);
+    const top = p.y >= fr.y && p.y < fr.y + ZONE_TOP;
     const bottom = p.y >= fr.y + fr.h - ZONE_BOTTOM && p.y < fr.y + fr.h;
-    const corner = (top ? "top" : bottom ? "bottom" : "") + "-" + side;
+    const corner = (top ? "top" : bottom ? "bottom" : "") + "-" + (left ? "left" : right ? "right" : "");
     if (!cfg.corners?.[corner] || taken().includes(corner)) return null;
     return corner;
   }

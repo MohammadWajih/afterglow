@@ -172,19 +172,34 @@ pub(crate) fn cursor_in(cursor: (f64, f64), x: i32, y: i32, w: u32, h: u32, scal
 /// MacBook's window, and the second screen's clock, card and corners never
 /// heard it. There the rectangle is turned into points and compared with the
 /// cursor in points.
-fn local_in(points: bool, (cx, cy): (f64, f64), x: i32, y: i32, w: u32, h: u32, scale: f64) -> Option<(f64, f64)> {
+fn local_in(points: bool, cursor: (f64, f64), x: i32, y: i32, w: u32, h: u32, scale: f64) -> Option<(f64, f64)> {
+    local_on(points, cursor, x, y, w, h, scale, false)
+}
+
+/// local_in, and with `edge` a cursor ON the far right or bottom edge (one
+/// past the last point) counts too, moved just inside. macOS can report a
+/// cursor pushed into the bottom-right corner there, which belongs to no
+/// screen: the corner heard "gone" and its list went out.
+fn local_on(points: bool, (cx, cy): (f64, f64), x: i32, y: i32, w: u32, h: u32, scale: f64, edge: bool) -> Option<(f64, f64)> {
     let s = if scale > 0.0 { scale } else { 1.0 };
     let (lx, ly) = if points { (cx - x as f64 / s, cy - y as f64 / s) } else { ((cx - x as f64) / s, (cy - y as f64) / s) };
-    (lx >= 0.0 && ly >= 0.0 && lx < w as f64 / s && ly < h as f64 / s).then_some((lx, ly))
+    let (cw, ch) = (w as f64 / s, h as f64 / s);
+    if lx >= 0.0 && ly >= 0.0 && lx < cw && ly < ch {
+        return Some((lx, ly));
+    }
+    (edge && lx >= 0.0 && ly >= 0.0 && lx <= cw && ly <= ch).then(|| (lx.min(cw - 0.5), ly.min(ch - 0.5)))
 }
 
 /// Native walls: the monitor the cursor is on (its place in the wall's list)
 /// and where on it, CSS px. `points`: macOS (see `local_in`). Each monitor
 /// is looked at on its own, not through the one entry's box round them all:
 /// on macOS that box mixes scales, and a 1x screen beside a 2x MacBook was
-/// never found (WS4).
+/// never found (WS4). A cursor in no monitor is tried once more on their
+/// far edges (`local_on`), so the edge two monitors share stays the next one's.
 fn native_at(points: bool, pos: (f64, f64), walls: &[Wall]) -> Option<(usize, f32, f32)> {
-    walls.first()?.screens.iter().enumerate().find_map(|(i, s)| local_in(points, pos, s.x, s.y, s.w, s.h, s.scale).map(|(x, y)| (i, x as f32, y as f32)))
+    let screens = &walls.first()?.screens;
+    let find = |edge: bool| screens.iter().enumerate().find_map(|(i, s)| local_on(points, pos, s.x, s.y, s.w, s.h, s.scale, edge).map(|(x, y)| (i, x as f32, y as f32)));
+    find(false).or_else(|| find(true))
 }
 
 /// Is this spot of a monitor (CSS px, the monitor w x h) in one of its
@@ -339,9 +354,32 @@ fn wake_wall(app: &AppHandle, wall: &Wall) {
     open_native(app);
 }
 
+/// Is the cursor near a corner of the monitor it's on (whatever covers it)?
+fn near_any_corner(pos: (f64, f64), walls: &[Wall]) -> bool {
+    native_at(cfg!(target_os = "macos"), pos, walls).is_some_and(|(i, x, y)| walls.first().and_then(|w| w.screens.get(i)).is_some_and(|s| near_corner(x as f64, y as f64, s.w as f64 / s.scale, s.h as f64 / s.scale)))
+}
+
+/// Another app's window over a screen corner takes the cursor from the
+/// corners there: the log names that app, once per app (macOS: the list in
+/// the bottom-right corner flickered with nothing to see on screen; this says
+/// what was there). Its name only, never a window title.
+#[cfg(target_os = "macos")]
+fn tell_corner_cover(told: &mut std::collections::HashSet<String>, pos: (f64, f64)) {
+    if let Some(name) = platform::covering_app_at(pos.0, pos.1) {
+        if told.insert(name.clone()) {
+            crate::alog!("afterglow: corners: a window of \"{name}\" is over a screen corner, so the corners there don't hear the cursor");
+        }
+    }
+}
+
+/// (Windows: the taskbar and windows there are plain to see)
+#[cfg(not(target_os = "macos"))]
+fn tell_corner_cover(_told: &mut std::collections::HashSet<String>, _pos: (f64, f64)) {}
+
 fn cursor_loop(app: AppHandle) {
     let mut last: Option<((f64, f64), bool, bool)> = None;
     let mut was_down = false;
+    let mut covers_told = std::collections::HashSet::<String>::new();
     loop {
         thread::sleep(Duration::from_millis(33));
         let Some(pos) = cursor_now(&app) else { continue };
@@ -375,6 +413,9 @@ fn cursor_loop(app: AppHandle) {
             // which monitor, and where on it (CSS px)
             let walls = app.state::<Host>().walls.lock().unwrap().clone();
             let at = if desktop { native_at(cfg!(target_os = "macos"), pos, &walls) } else { None };
+            if !desktop && near_any_corner(pos, &walls) {
+                tell_corner_cover(&mut covers_told, pos);
+            }
             // The icons are part of the desktop, so resting on one that sits
             // in a corner used to run that corner. The corners don't hear
             // the cursor while it's on an icon (asked only when the cursor
@@ -771,7 +812,27 @@ mod tests {
     fn native_cursor_on_one_monitor_is_its_css_px() {
         let walls = plan_walls(&[screen(0, 0, 2880, 1800, 2.0)], 0);
         assert_eq!(native_at(false, (2878.0, 1798.0), &walls), Some((0, 1439.0, 899.0)));
-        assert_eq!(native_at(false, (2880.0, 10.0), &walls), None);
+        // on the far edge itself (one past the last pixel) it's still this monitor's; past it, nobody's
+        assert_eq!(native_at(false, (2880.0, 10.0), &walls), Some((0, 1439.5, 5.0)));
+        assert_eq!(native_at(false, (2881.0, 10.0), &walls), None);
+    }
+
+    /// macOS: a cursor pushed into a screen's bottom-right corner can be
+    /// reported on the edge itself, one point past the screen; it was found
+    /// on no screen, so the corner there heard "gone". It counts as the
+    /// corner now, and an edge two screens share stays the next one's.
+    #[test]
+    fn a_cursor_on_a_macs_far_edge_is_still_on_its_screen() {
+        let walls = plan_walls(&[screen(0, 0, 2880, 1800, 2.0), screen(1440, 0, 1920, 1080, 1.0)], 0);
+        // the MacBook alone: 1440 x 900 points
+        let alone = plan_walls(&[screen(0, 0, 2880, 1800, 2.0)], 0);
+        assert_eq!(native_at(true, (1440.0, 900.0), &alone), Some((0, 1439.5, 899.5)));
+        assert_eq!(native_at(true, (1439.5, 899.5), &alone), Some((0, 1439.5, 899.5)));
+        assert_eq!(native_at(true, (1441.0, 900.0), &alone), None);
+        // beside a 1x screen (it starts at 1440 points): the shared edge is the second's
+        assert_eq!(native_at(true, (1440.0, 500.0), &walls).map(|a| a.0), Some(1));
+        // the MacBook's bottom edge, below which there is no screen
+        assert_eq!(native_at(true, (1400.0, 900.0), &walls), Some((0, 1400.0, 899.5)));
     }
 
     #[test]

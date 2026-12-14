@@ -246,6 +246,7 @@ unsafe extern "C" {
     static kCGWindowBounds: CFStringRef;
     static kCGWindowOwnerPID: CFStringRef;
     static kCGWindowAlpha: CFStringRef;
+    static kCGWindowOwnerName: CFStringRef;
 }
 
 #[link(name = "IOKit", kind = "framework")]
@@ -844,14 +845,27 @@ pub fn ctrl_held() -> bool {
 /// another app at or above the normal level counts, except ones as big as a
 /// whole display above it (system overlays that take no clicks).
 pub fn desktop_at(x: f64, y: f64) -> bool {
+    cover_at(x, y, false).is_none()
+}
+
+/// The app whose window is over this point where `desktop_at` says no (its
+/// name, as the window list gives it; "" when it has none). For the log only:
+/// the hover corners' cursor drops out there.
+pub fn covering_app_at(x: f64, y: f64) -> Option<String> {
+    cover_at(x, y, true)
+}
+
+/// desktop_at's body: Some (with the owner's name when `name`) when another
+/// app's window is over the point
+fn cover_at(x: f64, y: f64, name: bool) -> Option<String> {
     let me = std::process::id() as f64;
     let shown = displays();
     unsafe {
         let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
         if list.is_null() {
-            return true;
+            return None;
         }
-        let mut free = true;
+        let mut cover = None;
         for i in 0..CFArrayGetCount(list) {
             let info = CFArrayGetValueAtIndex(list, i);
             let Some(layer) = info_number(info, kCGWindowLayer, CF_NUMBER_SINT64) else { continue };
@@ -871,12 +885,27 @@ pub fn desktop_at(x: f64, y: f64) -> bool {
                 continue;
             }
             if x >= r.origin.x && x < r.origin.x + r.size.width && y >= r.origin.y && y < r.origin.y + r.size.height {
-                free = false;
+                cover = Some(if name { info_string(info, kCGWindowOwnerName).unwrap_or_default() } else { String::new() });
                 break;
             }
         }
         CFRelease(list);
-        free
+        cover
+    }
+}
+
+/// A string from a window's info dictionary, if present
+unsafe fn info_string(info: CFDictionaryRef, key: CFStringRef) -> Option<String> {
+    unsafe {
+        let v = CFDictionaryGetValue(info, key);
+        if v.is_null() || CFGetTypeID(v) != CFStringGetTypeID() {
+            return None;
+        }
+        let mut buf = [0 as c_char; 256];
+        if !CFStringGetCString(v, buf.as_mut_ptr(), buf.len() as isize, UTF8) {
+            return None;
+        }
+        Some(std::ffi::CStr::from_ptr(buf.as_ptr()).to_string_lossy().into_owned())
     }
 }
 

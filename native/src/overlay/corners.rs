@@ -32,6 +32,7 @@ const ARC_MAX: f32 = 64.0; // ... when the action fires
 const ARC_BOTTOM: f32 = 48.0; // bottom corners sit this far up (clear of a taskbar)
 const GLOW_BOX: f32 = 220.0;
 const LIST_EVERY: f64 = 2.0;
+const GRACE: f64 = 0.6; // the cursor gone this long before its corner lets go
 const AMBER: Rgb = [255.0, 179.0, 64.0];
 const BRAND: Rgb = [51.0, 255.0, 153.0];
 
@@ -312,6 +313,8 @@ pub struct Corner {
     /// where the label and the L are (the last corner entered)
     place: String,
     since: f64,
+    /// since when the cursor has been gone from its corner (it holds GRACE)
+    away: Option<f64>,
     p: f32,
     label: Option<String>,
     blocked: Option<String>,
@@ -381,7 +384,21 @@ impl Corner {
         Wants::State(self.ask)
     }
 
+    /// Is a list showing (or a label)? For tests.
+    #[cfg(test)]
+    pub fn showing(&self) -> bool {
+        self.on
+    }
+
+    /// Is this spot (CSS px) on the list that's up?
+    fn on_list(&self, (x, y): (f32, f32), d: f32) -> bool {
+        let Some(pic) = &self.pic else { return false };
+        let (x, y) = (x * d, y * d);
+        x >= self.at.0 && x < self.at.0 + pic.w && y >= self.at.1 && y < self.at.1 + pic.h
+    }
+
     fn leave(&mut self) {
+        self.away = None;
         let listed = matches!(self.action.as_str(), "list" | "calendar");
         (self.list_due, self.list_ask) = (None, None);
         self.ask += 1;
@@ -446,10 +463,26 @@ impl Corner {
         let ink = inks(s, wall);
 
         // which corner the cursor is in, if it has an action and isn't the clock's or the card's
-        let here = cursor.filter(|_| h.on && !h.corners.is_empty()).and_then(|at| {
+        let mut here = cursor.filter(|_| h.on && !h.corners.is_empty()).and_then(|at| {
             let corner = super::layout::corner_at(view, at, (ZONE_W, ZONE_TOP, ZONE_BOTTOM))?;
             (h.corners.contains_key(&corner) && !s.taken(&corner)).then_some(corner)
         });
+        // a list that's up belongs to its corner: the cursor on it stays there
+        if here.is_none() && self.list_shown && cursor.is_some_and(|at| self.on_list(at, d)) {
+            here = self.corner.clone();
+        }
+        // The cursor can drop out for a moment while it rests (on macOS a
+        // window coming and going over the corner, or the cursor pushed onto
+        // the screen's edge): the corner holds through that instead of
+        // closing and opening again (the list flickered every half second)
+        if here.is_none() && cursor.is_none() && self.corner.is_some() && h.on {
+            let since = *self.away.get_or_insert(now);
+            if now - since < GRACE {
+                here = self.corner.clone();
+            }
+        } else {
+            self.away = None;
+        }
         if here != self.corner {
             if self.corner.is_some() {
                 self.leave();
@@ -462,7 +495,7 @@ impl Corner {
 
         // the label filling
         let needs_key = h.hold_ctrl && !ctrl && !self.done;
-        if self.corner.is_some() && !self.done && self.label.is_some() && now - self.since > WAIT {
+        if self.corner.is_some() && self.away.is_none() && !self.done && self.label.is_some() && now - self.since > WAIT {
             self.on = true;
             if self.blocked.is_none() {
                 // without the key held it doesn't fill (and lets go of what it had)

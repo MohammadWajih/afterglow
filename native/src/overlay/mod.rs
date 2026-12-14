@@ -722,6 +722,45 @@ mod tests {
         assert_eq!(heard.lock().unwrap().len(), 1);
     }
 
+    /// The waiting list stays up while the cursor rests in its corner, even
+    /// when the cursor drops out for a moment again and again (macOS: the
+    /// list in the bottom-right corner showed and went every half second),
+    /// and while the cursor is on the list itself; it goes once the cursor
+    /// has really left
+    #[test]
+    fn the_waiting_list_stays_while_the_cursor_rests_in_its_corner() {
+        let state = || json!({ "waiting": 1, "quiet": false, "reasons": [null], "list": [{ "source": "slack", "name": "Slack workspace", "colour": "#e01e5a", "kind": "", "count": 1, "at": 0 }], "jobs": [] });
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(state), Box::new(|a: &str| Ok(a.to_string())), Box::new(|| {}));
+        o.event("hover", &json!({ "on": true, "corners": { "bottom-right": "list" } }), 0.0);
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        // one frame every 50 ms; how many of them showed the list
+        let rest = |o: &mut Overlay, from: f64, secs: f64, at: &dyn Fn(f64) -> Option<(f32, f32)>| {
+            let mut shown = 0;
+            let n = (secs * 20.0) as u32;
+            for k in 1..=n {
+                let now = from + k as f64 * 0.05;
+                o.tick(now);
+                o.frame(None, 0, view, at(now), false, false, now);
+                shown += o.spots[0].corner.showing() as u32;
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            (shown, n)
+        };
+        let corner = Some((630.0, 350.0));
+        let (shown, _) = rest(&mut o, 10.0, 2.0, &|_| corner);
+        assert!(shown > 0, "the list never opened");
+        // the cursor drops out for a quarter second every half second
+        let (shown, n) = rest(&mut o, 12.0, 4.0, &|now| if now.fract() % 0.5 < 0.25 { None } else { corner });
+        assert_eq!(shown, n, "the list went while the cursor rested in its corner");
+        // the cursor on the list itself, left of the corner's zone (it starts 110 in; the list is wider)
+        let (shown, n) = rest(&mut o, 16.0, 2.0, &|_| Some((480.0, 280.0)));
+        assert_eq!(shown, n, "the list went with the cursor on it");
+        // gone for good: the list goes
+        let (shown, n) = rest(&mut o, 18.0, 2.0, &|_| None);
+        assert!(shown < n / 2, "the list stayed after the cursor left");
+        assert!(!o.spots[0].corner.showing());
+    }
+
     /// A click on a pet asks the app to open that pet's job; a click
     /// anywhere else, or on a pet with no job, asks nothing
     #[test]

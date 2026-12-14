@@ -761,6 +761,42 @@ mod tests {
         assert!(!o.spots[0].corner.showing());
     }
 
+    /// With nothing waiting, a list in a top corner opens from as far down
+    /// as a bottom corner's action does (140 px, not the top's 90); other
+    /// top corners keep 90
+    #[test]
+    fn an_empty_list_in_a_top_corner_has_a_bottom_corners_reach() {
+        let state = || json!({ "waiting": 0, "quiet": false, "reasons": [null], "list": [], "jobs": [] });
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+        let said = heard.clone();
+        let act = Box::new(move |a: &str| {
+            said.lock().unwrap().push(a.to_string());
+            Ok(String::new())
+        });
+        let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(state), act, Box::new(|| {}));
+        o.event("hover", &json!({ "on": true, "corners": { "top-left": "list", "top-right": "seen", "bottom-right": "seen" } }), 0.0);
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let rest = |o: &mut Overlay, from: f64, at: (f32, f32)| {
+            let mut shown = false;
+            for k in 1..=60 {
+                let now = from + k as f64 * 0.05;
+                o.tick(now);
+                o.frame(None, 0, view, Some(at), false, false, now);
+                shown |= o.spots[0].corner.showing();
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            o.frame(None, 0, view, None, false, false, from + 4.0);
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            shown
+        };
+        // 120 px down: past the top's 90, inside a bottom corner's 140
+        assert!(rest(&mut o, 10.0, (50.0, 120.0)), "the empty list didn't open 120 px down");
+        assert!(!rest(&mut o, 20.0, (50.0, 150.0)), "opened past 140 px");
+        // the same spot in the bottom-right "seen" corner works, in top-right it doesn't
+        assert!(!rest(&mut o, 30.0, (590.0, 120.0)), "a top corner's action grew too");
+        assert!(rest(&mut o, 40.0, (590.0, 240.0)), "a bottom corner 120 px up didn't open");
+    }
+
     /// A click on a pet asks the app to open that pet's job; a click
     /// anywhere else, or on a pet with no job, asks nothing
     #[test]

@@ -16,6 +16,7 @@ export function states({ settings: s, apps, unread, awake, jobs, playing, hover 
     out.edge = s.edge?.on ? [s.edge.show === "jobs" ? "jobs only" : s.edge.look, true] : ["off", false];
     // how many corners hold something ("quiet" while quiet is on)
     const held = Object.keys(layoutOf(s)).length;
+    out.screensaver = s.screensaver?.on ? [`${s.screensaver.after} min`, true] : ["off", false];
     out.corners = s.hover?.on === false ? ["off", false] : hover?.quiet ? ["quiet", true] : held ? [`${held} set`, true] : ["empty", false];
   }
   if (apps) {

@@ -109,6 +109,8 @@ pub struct Settings {
     pub shortcuts: crate::shortcuts::Prefs,
     /// Where the Settings window was last left (winstate.rs)
     pub window: crate::winstate::Place,
+    /// AfterGlow as the screensaver (screensaver.rs)
+    pub screensaver: crate::screensaver::Prefs,
 }
 
 /// The frame rates on offer (Settings → performance)
@@ -171,6 +173,7 @@ impl Default for Settings {
             system_wallpaper: "still".into(),
             shortcuts: Default::default(),
             window: Default::default(),
+            screensaver: Default::default(),
         }
     }
 }
@@ -201,7 +204,7 @@ pub fn is_known(id: &str) -> bool {
 /// Option keys and values are short words or numbers like "cool", "3" or "3.5"
 /// (pond's heavy rain: dropped before 0.2.0, so it never showed): anything else
 /// is dropped, so nothing odd ever reaches a page URL.
-fn safe(s: &str) -> bool {
+pub fn safe(s: &str) -> bool {
     !s.is_empty() && s.len() <= 32 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '.')
 }
 
@@ -244,6 +247,7 @@ fn tidy(mut s: Settings) -> Settings {
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
     s.deskpet = s.deskpet.clone().tidy();
     s.shortcuts = s.shortcuts.clone().tidy();
+    s.screensaver.tidy();
     crate::deskpet::keep_clear(&mut s);
     crate::hover::pet_left(&mut s); // (no corner was free for it)
     if !is_known(&s.wallpaper) {

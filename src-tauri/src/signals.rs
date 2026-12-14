@@ -465,6 +465,11 @@ pub fn watching(app: &AppHandle) -> bool {
     let host = app.state::<host::Host>();
     let flags = host.last_paused.lock().unwrap();
     let showing = flags.is_empty() || flags.values().any(|f| f.iter().any(|p| !p));
+    drop(flags);
+    // the screensaver shows new messages as they come when it's set to
+    if crate::screensaver::live_pulses(app) {
+        return true;
+    }
     showing && crate::platform::idle_seconds() < away_secs()
 }
 

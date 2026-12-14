@@ -83,6 +83,7 @@ fn label_for(action: &str, st: &Value) -> Option<&'static str> {
         "pause" => if on("paused") { "play wallpaper" } else { "pause wallpaper" },
         "next" => "next wallpaper",
         "awake" => if on("awake") { "stop keeping awake" } else { "keep awake" },
+        "screensaver" => "screensaver",
         _ => return None,
     })
 }
@@ -184,6 +185,7 @@ fn list_lines(st: &Value, s: &Shared, ink: &Inks) -> Vec<Vec<Piece>> {
                 "needs" => "needs you".to_string(),
                 "done" => "done".to_string(),
                 "failed" => "failed".to_string(),
+                _ if !s.hover.list_count => String::new(),
                 _ => w["count"].as_u64().filter(|n| *n > 0).map_or("new".to_string(), |n| n.to_string()),
             };
             (hex(w["colour"].as_str().unwrap_or("")), cut(w["name"].as_str().unwrap_or(""), 22), what, ago(w["at"].as_f64().unwrap_or(0.0)))
@@ -195,7 +197,7 @@ fn list_lines(st: &Value, s: &Shared, ink: &Inks) -> Vec<Vec<Piece>> {
     for (colour, name, what, when) in &rows {
         let dot = colour.unwrap_or(ink.fg);
         let mut tail = format!("  {what:>what_w$}");
-        if !when.is_empty() {
+        if s.hover.list_ago && !when.is_empty() {
             tail += &format!("  {when:>6}");
         }
         out.push(vec![("•".into(), dot, 1.0, Some((dot, 1.0))), (" ".into(), ink.glow, ink.unlit, None), (format!("{name:<name_w$}"), ink.fg, 1.0, lit), (tail, ink.glow, ink.unlit, None)]);
@@ -692,7 +694,8 @@ impl Board {
         let st = state.unwrap_or(&none);
         let (h, ink, d) = (&s.hover, inks(s, wall), view.d);
         let mut parts = Vec::new();
-        for (corner, action) in h.corners.iter().filter(|(c, _)| !s.taken(c)) {
+        // (the middle is the screensaver's: its list sits under the clock there)
+        for (corner, action) in h.corners.iter().filter(|(c, _)| *c == super::layout::CENTRE || !s.taken(c)) {
             let listed = matches!(action.as_str(), "list" | "calendar");
             let pieces = if listed {
                 let lines = if action == "calendar" { calendar_lines(st, s, &ink) } else { list_lines(st, s, &ink) };
@@ -711,10 +714,17 @@ impl Board {
         self.shown = parts
             .into_iter()
             .map(|(corner, listed, pieces)| {
-                let (px, line) = if listed { (13.0 * d, 19.5 * d) } else { (13.0 * d, 15.6 * d) };
-                let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d, false);
+                // the screensaver's list can be read from across the room
+                let big = if listed && h.list_big { 1.6 } else { 1.0 };
+                let (px, line) = if listed { (13.0 * d * big, 19.5 * d * big) } else { (13.0 * d, 15.6 * d) };
+                let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d * big, false);
                 let (w, hgt) = (written.w, written.h);
-                let at = (if corner.ends_with("right") { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if corner.starts_with("bottom") { (view.h - EDGE_BOTTOM) * d - hgt } else { EDGE_TOP * d });
+                let at = if corner == super::layout::CENTRE {
+                    // under the screensaver's big clock
+                    (((view.w * d - w) / 2.0).round(), (view.h * 0.66 * d).round())
+                } else {
+                    (if corner.ends_with("right") { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if corner.starts_with("bottom") { (view.h - EDGE_BOTTOM) * d - hgt } else { EDGE_TOP * d })
+                };
                 let mut haze = Haze::default();
                 if let Some((alpha, blur)) = haze_of(&h.haze) {
                     haze.fit(t, w, hgt, 28.0 * d, 22.0 * d, 36.0 * d, blur * d, alpha);

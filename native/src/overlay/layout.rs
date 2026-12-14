@@ -7,6 +7,10 @@
 
 use super::View;
 
+/// Not a corner: the middle of the screen (the screensaver's clock, and its
+/// waiting list under it)
+pub const CENTRE: &str = "centre";
+
 /// A corner's name ("top-left", "bottom-right" ...): on the right? at the bottom?
 pub fn sides(corner: &str) -> (bool, bool) {
     (corner.ends_with("right"), corner.starts_with("bottom"))
@@ -23,8 +27,12 @@ pub fn in_zone(view: View, corner: &str, zone: (f32, f32), (x, y): (f32, f32)) -
 /// The top-left (px) of a picture `w` x `h` px in `corner`, `edge` CSS px in
 /// from the screen's sides: (side, top, bottom; bottom clears a taskbar)
 pub fn place(view: View, corner: &str, w: f32, h: f32, edge: (f32, f32, f32)) -> (f32, f32) {
-    let (right, bottom) = sides(corner);
     let d = view.d;
+    if corner == CENTRE {
+        // the screensaver's big clock: in the middle, a little above it
+        return (((view.w * d - w) / 2.0).round(), ((view.h * d - h) * 0.42).round());
+    }
+    let (right, bottom) = sides(corner);
     let x = if right { (view.w - edge.0) * d - w } else { edge.0 * d };
     let y = if bottom { (view.h - edge.2) * d - h } else { edge.1 * d };
     (x, y)

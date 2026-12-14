@@ -1,0 +1,265 @@
+// Windows: what the screensaver (screensaver.rs) needs from the system.
+//
+//   lock_screen()            lock the PC (the screensaver's "lock when it ends")
+//   mic_or_camera_in_use()   an app is using the microphone or the camera now
+//                            (a call: don't start)
+//   screen_held_on()         another app asks for the screen to stay on (a
+//                            video, a call). Windows only tells an admin
+//                            (powercfg /requests), so this says no; Windows'
+//                            own screensaver timer, which AfterGlow uses on
+//                            Windows, does know.
+//   hold_screen(on)          keep the screen on while the screensaver runs
+//                            ("keep going"), apart from keep awake's request
+//   screen_off()             the screens off now (its "let the screen sleep")
+//   system_saver_running()   Apple's screensaver is up (macOS only: false here)
+//   system_saver_minutes()   when Apple's screensaver starts (macOS only: None)
+//
+// and Windows' own screensaver setting, which makes Windows start AfterGlow:
+//   saver_setting()          what's set now (HKCU\Control Panel\Desktop)
+//   set_saver(...)           AfterGlow.scr as the screensaver, after N seconds, locking or not
+//   put_back_saver(...)      what was set before
+//   policy_sets_saver()      a company policy decides the screensaver: ours is ignored
+
+use std::ffi::c_void;
+
+use serde::{Deserialize, Serialize};
+use windows::core::{w, PCWSTR, PWSTR};
+use windows::Win32::System::Registry::{
+    RegCloseKey, RegDeleteKeyValueW, RegEnumKeyExW, RegGetValueW, RegOpenKeyExW, RegSetKeyValueW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_SZ,
+    RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETSCREENSAVEACTIVE, SPI_SETSCREENSAVESECURE, SPI_SETSCREENSAVETIMEOUT,
+};
+
+fn wide(s: &str) -> Vec<u16> {
+    s.encode_utf16().chain(std::iter::once(0)).collect()
+}
+
+/// Lock the PC now. False if Windows said no.
+pub fn lock_screen() -> bool {
+    unsafe { windows::Win32::System::Shutdown::LockWorkStation().is_ok() }
+}
+
+// ---- the microphone and camera ----
+
+/// Windows keeps, per app, when it last started and stopped using the
+/// microphone and the camera (Settings → Privacy shows "in use" from it). An
+/// app using one now has a start time and no stop time.
+pub fn mic_or_camera_in_use() -> bool {
+    const BASE: &str = r"Software\Microsoft\Windows\CurrentVersion\CapabilityAccessManager\ConsentStore";
+    ["microphone", "webcam"].iter().any(|what| {
+        let key = format!(r"{BASE}\{what}");
+        // Store apps are listed straight under it, desktop apps under NonPackaged
+        subkeys(&key).iter().any(|app| app != "NonPackaged" && in_use(&format!(r"{key}\{app}")))
+            || subkeys(&format!(r"{key}\NonPackaged")).iter().any(|app| in_use(&format!(r"{key}\NonPackaged\{app}")))
+    })
+}
+
+fn in_use(key: &str) -> bool {
+    let started = qword(key, "LastUsedTimeStart").unwrap_or(0);
+    let stopped = qword(key, "LastUsedTimeStop").unwrap_or(1);
+    started > 0 && stopped == 0
+}
+
+fn qword(key: &str, name: &str) -> Option<u64> {
+    let (key, name) = (wide(key), wide(name));
+    let mut value: u64 = 0;
+    let mut size = 8u32;
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), PCWSTR(name.as_ptr()), RRF_RT_REG_QWORD, None, Some(&mut value as *mut u64 as *mut c_void), Some(&mut size))
+            .is_ok()
+            .then_some(value)
+    }
+}
+
+/// The names of a key's subkeys (HKCU)
+fn subkeys(key: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let key = wide(key);
+    let mut opened = HKEY::default();
+    unsafe {
+        if RegOpenKeyExW(HKEY_CURRENT_USER, PCWSTR(key.as_ptr()), None, KEY_READ, &mut opened).is_err() {
+            return out;
+        }
+        for i in 0..512u32 {
+            let mut name = [0u16; 512];
+            let mut len = name.len() as u32;
+            if RegEnumKeyExW(opened, i, Some(PWSTR(name.as_mut_ptr())), &mut len, None, None, None, None).is_err() {
+                break;
+            }
+            out.push(String::from_utf16_lossy(&name[..len as usize]));
+        }
+        let _ = RegCloseKey(opened);
+    }
+    out
+}
+
+/// Windows doesn't tell an ordinary app about other apps' "keep the screen on" requests
+pub fn screen_held_on() -> bool {
+    false
+}
+
+/// Keep the screen on while the screensaver runs ("keep going"). A request
+/// of its own, so it never clears keep awake's.
+pub fn hold_screen(on: bool) {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Power::{PowerClearRequest, PowerCreateRequest, PowerRequestDisplayRequired, PowerSetRequest};
+    use windows::Win32::System::Threading::{POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0};
+    static REQUEST: std::sync::Mutex<(isize, bool)> = std::sync::Mutex::new((0, false));
+    let mut r = REQUEST.lock().unwrap();
+    if r.1 == on {
+        return;
+    }
+    unsafe {
+        if r.0 == 0 {
+            let mut why: Vec<u16> = wide("AfterGlow: screensaver");
+            let context = REASON_CONTEXT { Version: 0, Flags: POWER_REQUEST_CONTEXT_SIMPLE_STRING, Reason: REASON_CONTEXT_0 { SimpleReasonString: PWSTR(why.as_mut_ptr()) } };
+            match PowerCreateRequest(&context) {
+                Ok(h) => r.0 = h.0 as isize,
+                Err(_) => return,
+            }
+        }
+        let handle = HANDLE(r.0 as *mut c_void);
+        let done = if on { PowerSetRequest(handle, PowerRequestDisplayRequired) } else { PowerClearRequest(handle, PowerRequestDisplayRequired) };
+        if done.is_ok() {
+            r.1 = on;
+        }
+    }
+}
+
+/// The screens off now (the screensaver's "let the screen sleep"); input turns them on
+pub fn screen_off() {
+    use windows::Win32::Foundation::{LPARAM, WPARAM};
+    use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, HWND_BROADCAST, SC_MONITORPOWER, WM_SYSCOMMAND};
+    unsafe {
+        let _ = PostMessageW(Some(HWND_BROADCAST), WM_SYSCOMMAND, WPARAM(SC_MONITORPOWER as usize), LPARAM(2));
+    }
+}
+
+pub fn system_saver_running() -> bool {
+    false
+}
+
+pub fn system_saver_minutes() -> Option<u32> {
+    None
+}
+
+// ---- Windows' screensaver setting ----
+
+const DESKTOP: PCWSTR = w!(r"Control Panel\Desktop");
+const POLICY: PCWSTR = w!(r"Software\Policies\Microsoft\Windows\Control Panel\Desktop");
+
+/// Windows' screensaver setting as it is in the registry (None: not there)
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct SaverSetting {
+    /// SCRNSAVE.EXE: the screensaver's path
+    pub exe: Option<String>,
+    /// ScreenSaveActive: "1" on, "0" off
+    pub active: Option<String>,
+    /// ScreenSaveTimeOut: seconds
+    pub timeout: Option<String>,
+    /// ScreenSaverIsSecure: "1" asks for the password on the way back
+    pub secure: Option<String>,
+}
+
+fn text(root: HKEY, key: PCWSTR, name: &str) -> Option<String> {
+    let name = wide(name);
+    let mut buf = [0u16; 1024];
+    let mut size = (buf.len() * 2) as u32;
+    unsafe {
+        RegGetValueW(root, key, PCWSTR(name.as_ptr()), RRF_RT_REG_SZ, None, Some(buf.as_mut_ptr() as *mut c_void), Some(&mut size)).ok().ok()?;
+    }
+    let n = (size as usize / 2).saturating_sub(1).min(buf.len());
+    Some(String::from_utf16_lossy(&buf[..n]))
+}
+
+fn set_text(name: &str, value: Option<&str>) -> Result<(), String> {
+    let n = wide(name);
+    unsafe {
+        match value {
+            Some(v) => {
+                let v = wide(v);
+                RegSetKeyValueW(HKEY_CURRENT_USER, DESKTOP, PCWSTR(n.as_ptr()), REG_SZ.0, Some(v.as_ptr() as *const c_void), (v.len() * 2) as u32).ok().map_err(|e| format!("{name}: {e}"))
+            }
+            None => {
+                let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, DESKTOP, PCWSTR(n.as_ptr()));
+                Ok(())
+            }
+        }
+    }
+}
+
+pub fn saver_setting() -> SaverSetting {
+    SaverSetting {
+        exe: text(HKEY_CURRENT_USER, DESKTOP, "SCRNSAVE.EXE"),
+        active: text(HKEY_CURRENT_USER, DESKTOP, "ScreenSaveActive"),
+        timeout: text(HKEY_CURRENT_USER, DESKTOP, "ScreenSaveTimeOut"),
+        secure: text(HKEY_CURRENT_USER, DESKTOP, "ScreenSaverIsSecure"),
+    }
+}
+
+/// A company policy (Group Policy, for the user or the whole PC) sets the
+/// screensaver, its timeout or whether it's on: then Windows ignores ours.
+pub fn policy_sets_saver() -> bool {
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|&root| ["SCRNSAVE.EXE", "ScreenSaveActive", "ScreenSaveTimeOut"].iter().any(|v| text(root, POLICY, v).is_some()))
+}
+
+/// The short (8.3) form of a path, which Windows starts without trouble even
+/// with spaces in it (falls back to the path as it is)
+fn short_path(path: &str) -> String {
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+    let long = wide(path);
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buf)) } as usize;
+    if n == 0 || n >= buf.len() { path.to_string() } else { String::from_utf16_lossy(&buf[..n]) }
+}
+
+/// Make `scr` Windows' screensaver, starting after `seconds`, locking on the
+/// way back or not. Windows hears it at once.
+pub fn set_saver(scr: &std::path::Path, seconds: u32, secure: bool) -> Result<(), String> {
+    set_text("SCRNSAVE.EXE", Some(&short_path(&scr.to_string_lossy())))?;
+    apply(&SaverSetting { exe: None, active: Some("1".into()), timeout: Some(seconds.to_string()), secure: Some(if secure { "1" } else { "0" }.into()) });
+    Ok(())
+}
+
+/// Put back what was set before AfterGlow (values that weren't there are taken away again)
+pub fn put_back_saver(before: &SaverSetting) {
+    let _ = set_text("SCRNSAVE.EXE", before.exe.as_deref());
+    let _ = set_text("ScreenSaveTimeOut", before.timeout.as_deref());
+    let _ = set_text("ScreenSaverIsSecure", before.secure.as_deref());
+    apply(&SaverSetting { exe: None, active: Some(before.active.clone().unwrap_or_else(|| "0".into())), timeout: before.timeout.clone(), secure: before.secure.clone() });
+    if before.active.is_none() {
+        let _ = set_text("ScreenSaveActive", None);
+    }
+}
+
+/// On, timeout and lock through SystemParametersInfo, which saves them and tells every app
+fn apply(s: &SaverSetting) {
+    let flags = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    unsafe {
+        if let Some(t) = s.timeout.as_deref().and_then(|t| t.parse::<u32>().ok()) {
+            let _ = SystemParametersInfoW(SPI_SETSCREENSAVETIMEOUT, t, None, flags);
+        }
+        if let Some(secure) = &s.secure {
+            let _ = SystemParametersInfoW(SPI_SETSCREENSAVESECURE, (secure == "1") as u32, None, flags);
+        }
+        if let Some(active) = &s.active {
+            let _ = SystemParametersInfoW(SPI_SETSCREENSAVEACTIVE, (active == "1") as u32, None, flags);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What's set on this PC, and whether a policy decides it (prints only)
+    #[test]
+    #[ignore]
+    fn live_saver_setting() {
+        println!("setting: {:?}", saver_setting());
+        println!("policy sets it: {}", policy_sets_saver());
+        println!("mic or camera in use: {}", mic_or_camera_in_use());
+    }
+}

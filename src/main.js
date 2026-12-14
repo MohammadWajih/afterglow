@@ -16,6 +16,8 @@
 //   host.rs       power_state, set_paused (powerpage.js)
 //   tray.rs       set_pausing, autostart_state, set_autostart
 //   shortcuts.rs  shortcuts_state, set_shortcut, shortcuts_listen (shortcutspage.js)
+//   screensaver.rs screensaver_state, set_screensaver, start_screensaver,
+//                 open_system_saver_settings (screensaverpage.js)
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
 //                 account_sign_in, account_sign_out
 // Opened in a plain browser (bun run dev, localhost:5173), a stand-in keeps
@@ -36,6 +38,7 @@ import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startPet } from "./petpage.js";
 import { startShortcuts } from "./shortcutspage.js";
+import { startScreensaver, DEFAULTS as SCREENSAVER_DEFAULTS } from "./screensaverpage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
 import "./wallpage.css";
@@ -221,12 +224,13 @@ function standIn(cmd, a) {
       return null;
     case "shortcuts_state": {
       const k = s.shortcuts ?? {};
-      return { pause: { keys: k.pause ?? "", active: !!k.pause }, seen: { keys: k.seen ?? "", active: !!k.seen }, mac: /Mac/.test(navigator.userAgent) };
+      const line = (w) => ({ keys: k[w] ?? "", active: !!k[w] });
+      return { pause: line("pause"), seen: line("seen"), screensaver: line("screensaver"), mac: /Mac/.test(navigator.userAgent) };
     }
     case "set_shortcut": {
       // shortcuts.rs: Ctrl+Alt+T stands in for keys another app holds
-      const other = a.which === "pause" ? "seen" : "pause";
-      if (a.keys && a.keys === s.shortcuts?.[other]) throw "same";
+      const others = ["pause", "seen", "screensaver"].filter((w) => w !== a.which);
+      if (a.keys && others.some((w) => a.keys === s.shortcuts?.[w])) throw "same";
       if (a.keys === "Ctrl+Alt+KeyT") throw "taken";
       s.shortcuts = { ...(s.shortcuts ?? {}), [a.which]: a.keys };
       save();
@@ -309,6 +313,13 @@ function standIn(cmd, a) {
       s.autostart = a.on;
       save();
       return a.on;
+    case "screensaver_state":
+      return { prefs: { ...SCREENSAVER_DEFAULTS, ...(s.screensaver ?? {}) }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: 5, note: "", held: "" };
+    case "set_screensaver":
+      s.screensaver = a.prefs;
+      return save();
+    case "start_screensaver":
+      throw new Error("start it from the app: a browser can't cover the screen");
     default:
       throw new Error("open Settings from the AfterGlow tray for this");
   }
@@ -330,7 +341,7 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["welcome", "wallpaper", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "corners", "edge", "screensaver", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
 if (!location.hash && window.__AFTERGLOW_PAGE__ && PAGES.includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
 let welcomePage = null; // made further down
@@ -714,6 +725,7 @@ const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
 const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
 startShortcuts({ invoke }); // shortcutspage.js
+startScreensaver({ invoke, pics: IN_APP ? pics : null, settings: () => settings, query: (id) => nativeQuery(settings?.options?.[id] ?? {}) }); // screensaverpage.js
 cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,

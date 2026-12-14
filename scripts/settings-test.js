@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "vite";
 import puppeteer from "puppeteer-core";
 
-const PAGES = ["wallpaper", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general", "welcome"];
+const PAGES = ["wallpaper", "corners", "edge", "screensaver", "apps", "agents", "awake", "jobs", "activity", "performance", "general", "welcome"];
 
 function findBrowser() {
   const candidates = [
@@ -85,6 +85,12 @@ try {
     // edge's choices wait until it's on
     if (name === "edge" && (await page.$eval("#edge-act", (x) => x.getAttribute("aria-checked"))) !== "true") {
       await page.click("#edge-act");
+      await settle(200);
+    }
+
+    // the screensaver's choices are dimmed until it's on
+    if (name === "screensaver" && (await page.$eval("#ss-act", (x) => x.getAttribute("aria-checked"))) !== "true") {
+      await page.click("#ss-act");
       await settle(200);
     }
 

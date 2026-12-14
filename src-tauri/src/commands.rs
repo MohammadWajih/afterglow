@@ -3,6 +3,7 @@
 //
 //   {"do":"pause"}   {"do":"resume"}   {"do":"toggle-pause"}
 //   {"do":"next"}    {"do":"previous"} {"do":"wallpaper","id":"sakura"}
+//   {"do":"screensaver"}  (AfterGlow.scr sends it with "id":"windows" when Windows starts it)
 //
 // next and previous go through the rotation's list (every wallpaper when it
 // names none), whether or not rotation is on.
@@ -36,7 +37,11 @@ pub fn handle(app: &AppHandle, cmd: Command) -> Result<(), String> {
         "next" => extras::step_wallpaper(app, true)?,
         "previous" => extras::step_wallpaper(app, false)?,
         "wallpaper" => settings::choose(app, &cmd.id.unwrap_or_default(), None)?,
-        _ => return Err("do: pause, resume, toggle-pause, next, previous or wallpaper (with id)".into()),
+        "screensaver" => {
+            let by = if cmd.id.as_deref() == Some("windows") { crate::screensaver::By::Windows } else { crate::screensaver::By::Hand };
+            crate::screensaver::start(app, by)?
+        }
+        _ => return Err("do: pause, resume, toggle-pause, next, previous, wallpaper (with id) or screensaver".into()),
     }
     crate::alog!("afterglow: command {}", cmd.action);
     Ok(())

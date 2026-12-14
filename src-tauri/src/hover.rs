@@ -31,9 +31,9 @@ use crate::signals;
 use crate::extras::CORNERS;
 
 /// What a corner can do ("" = nothing)
-pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
+pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// What a corner can hold: the clock, the now-playing card, or an action
-pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
+pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// The calendar corner's choices: which meetings, what happens before one,
 /// and whether titles show
 pub const CAL_RANGES: &[&str] = &["today", "two", "next5"];
@@ -325,6 +325,7 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
             crate::awake::choose(&app, if on { "on" } else { "off" })?;
             Ok(if on { "keeping awake" } else { "awake off" }.into())
         }
+        "screensaver" => crate::screensaver::start(&app, crate::screensaver::By::Hand).map(|_| "screensaver".into()),
         other => Err(format!("unknown action {other}")),
     }
 }

@@ -189,10 +189,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     if crate::platform::has_battery() {
         pause_menu.append(&battery)?;
     }
+    let saver = MenuItem::with_id(app, "screensaver", "Start screensaver", true, None::<&str>)?;
     let open_settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit AfterGlow", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", status_text(app), false, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &saver, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
     if cfg!(debug_assertions) {
         menu.insert(&try_menu, 3)?;
     }
@@ -285,6 +286,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
             crate::updates::MENU_ID => crate::updates::install(app),
             "settings" => show_settings(app),
+            "screensaver" => {
+                if let Err(e) = crate::screensaver::start(app, crate::screensaver::By::Hand) {
+                    crate::alog!("afterglow: screensaver didn't start: {e}");
+                }
+            }
             "quit" => {
                 crate::alog!("afterglow: quit from the tray");
                 app.exit(0)

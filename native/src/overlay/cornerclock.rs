@@ -16,6 +16,8 @@ const EDGE_X: f32 = 36.0; // where the clock sits, from the side
 const EDGE_TOP: f32 = 30.0;
 const EDGE_BOTTOM: f32 = 72.0; // clear of a taskbar
 const SHOW_AFTER: f64 = 0.5;
+/// The clock in the middle of the screen (the screensaver's) is this much bigger than in a corner
+pub const BIG: f32 = 3.0;
 const HIDE_AFTER: f64 = 1.0;
 
 /// A style's font size at medium, CSS px (clockstyles.js `px`)
@@ -123,8 +125,11 @@ impl CornerClock {
             None if c.colour == "brand" => BRAND.map(|c| c.map(|v| v as f32)),
             None => wall,
         };
-        let (d, z) = (view.d, zoom(&c.size));
-        let (px, bold) = (font_px(&c.style, &c.size, d), clockstyles::bold(&c.style));
+        // in the middle (the screensaver) it is a big clock, three times a corner's
+        let centre = c.corner == layout::CENTRE;
+        let big = if centre { BIG } else { 1.0 };
+        let (d, z) = (view.d, zoom(&c.size) * big);
+        let (px, bold) = (font_px(&c.style, &c.size, d) * big, clockstyles::bold(&c.style));
         let grid = clock_grid(&c.style, &self.text, epoch_ms(), &m, twelve);
         let (n, cols) = (grid.len(), grid.iter().map(Vec::len).max().unwrap_or(0));
         let (cw, line) = (t.ty.cell(px, bold), px * 1.05);
@@ -132,10 +137,10 @@ impl CornerClock {
         // one line of text has no rows to fade over: the fade is inside the letters
         let inside = n == 1 && !solid && colours[0] != colours[1];
         let sigma = if inside { 3.0 } else { 4.0 } * z * d;
-        let date = m.date_text(twelve);
+        let date = if c.date { m.date_text(twelve) } else { String::new() };
         let (date_px, gap) = (13.0 * z * d, 10.0 * z * d);
         let (grid_w, grid_h, date_w) = (cols as f32 * cw, n as f32 * line, t.ty.width(&date, date_px, false));
-        let (w, h) = (grid_w.max(date_w).ceil(), (grid_h + gap + date_px * 1.2).ceil());
+        let (w, h) = (grid_w.max(date_w).ceil(), if c.date { grid_h + gap + date_px * 1.2 } else { grid_h }.ceil());
         let pad = (sigma * 3.0).ceil() + 2.0;
         let mut canvas = Canvas::new((w + pad * 2.0) as usize, (h + pad * 2.0) as usize);
         let mut one = [0u8; 4];
@@ -159,8 +164,10 @@ impl CornerClock {
             }
         }
         // the day and date under it, dimmer, at the corner's side
-        let date_x = if right { pad + w - date_w } else { pad };
-        t.ty.text(&mut canvas, &date, date_x, pad + grid_h + gap, date_px * 1.2, &Style::new(date_px, colours[1].map(|v| v * 0.65)));
+        if c.date {
+            let date_x = if centre { pad + (w - date_w) / 2.0 } else if right { pad + w - date_w } else { pad };
+            t.ty.text(&mut canvas, &date, date_x, pad + grid_h + gap, date_px * 1.2, &Style::new(date_px, colours[1].map(|v| v * 0.65)));
+        }
         self.pic = Some(Placed::new(t, super::draw::Written { bitmap: canvas.finish(sigma), pad, w, h }));
         self.at = layout::place(view, &c.corner, w, h, (EDGE_X, EDGE_TOP, EDGE_BOTTOM));
         changed

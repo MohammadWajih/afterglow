@@ -761,6 +761,44 @@ mod tests {
         assert!(!o.spots[0].corner.showing());
     }
 
+    /// An empty list ("[ nothing waiting ]", one line) keeps the cursor
+    /// resting by it as a list with a few entries does: on a 1440 x 900
+    /// screen a three-entry list in the bottom-right corner covers x 1232 to
+    /// 1404, y 750 to 828; the empty one only 1255 to 1404, 808 to 828
+    #[test]
+    fn an_empty_list_keeps_the_area_of_a_list_with_entries() {
+        let three = json!([
+            { "source": "slack", "name": "Slack", "colour": "#e01e5a", "kind": "", "count": 1, "at": 0 },
+            { "source": "whatsapp", "name": "WhatsApp", "colour": "#25d366", "kind": "", "count": 3, "at": 0 },
+            { "source": "gmail", "name": "Gmail", "colour": "#ea4335", "kind": "", "count": 12, "at": 0 },
+        ]);
+        for list in [json!([]), three] {
+            let entries = list.as_array().unwrap().len();
+            let mut o = Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 1, Box::new(move || json!({ "waiting": entries, "quiet": false, "reasons": [null], "list": list, "jobs": [] })), Box::new(|a: &str| Ok(a.to_string())), Box::new(|| {}));
+            o.event("hover", &json!({ "on": true, "corners": { "bottom-right": "list" } }), 0.0);
+            let view = View { w: 1440.0, h: 900.0, d: 1.0 };
+            let rest = |o: &mut Overlay, from: f64, secs: f64, at: (f32, f32)| {
+                let mut shown = 0;
+                let n = (secs * 20.0) as u32;
+                for k in 1..=n {
+                    let now = from + k as f64 * 0.05;
+                    o.tick(now);
+                    o.frame(None, 0, view, Some(at), false, false, now);
+                    shown += o.spots[0].corner.showing() as u32;
+                    std::thread::sleep(std::time::Duration::from_millis(2));
+                }
+                (shown, n)
+            };
+            assert!(rest(&mut o, 10.0, 2.0, (1430.0, 890.0)).0 > 0, "{entries}: the list never opened");
+            // up and left of the empty line, outside the corner's own zone (x from 1330, y from 760)
+            let (shown, n) = rest(&mut o, 12.0, 2.0, (1240.0, 765.0));
+            assert_eq!(shown, n, "{entries}: the list went with the cursor by it");
+            // past that box: it goes
+            let (shown, n) = rest(&mut o, 14.0, 2.0, (1150.0, 700.0));
+            assert!(shown < n / 2, "{entries}: the list stayed with the cursor away from it");
+        }
+    }
+
     /// A click on a pet asks the app to open that pet's job; a click
     /// anywhere else, or on a pet with no job, asks nothing
     #[test]

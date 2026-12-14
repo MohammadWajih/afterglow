@@ -33,6 +33,7 @@ const ARC_BOTTOM: f32 = 48.0; // bottom corners sit this far up (clear of a task
 const GLOW_BOX: f32 = 220.0;
 const LIST_EVERY: f64 = 2.0;
 const GRACE: f64 = 0.6; // the cursor gone this long before its corner lets go
+const LIST_MIN: (f32, f32) = (180.0, 78.0); // an up list keeps at least this box (a three-entry list's), CSS px
 const AMBER: Rgb = [255.0, 179.0, 64.0];
 const BRAND: Rgb = [51.0, 255.0, 153.0];
 
@@ -390,11 +391,18 @@ impl Corner {
         self.on
     }
 
-    /// Is this spot (CSS px) on the list that's up?
+    /// Is this spot (CSS px) on the list that's up? A short list counts as
+    /// big as one with a few things in it (LIST_MIN), grown away from its
+    /// corner: "[ nothing waiting ]" is one line, and the cursor resting by
+    /// it lost the list where a list with entries stayed.
     fn on_list(&self, (x, y): (f32, f32), d: f32) -> bool {
         let Some(pic) = &self.pic else { return false };
         let (x, y) = (x * d, y * d);
-        x >= self.at.0 && x < self.at.0 + pic.w && y >= self.at.1 && y < self.at.1 + pic.h
+        let (w, h) = (pic.w.max(LIST_MIN.0 * d), pic.h.max(LIST_MIN.1 * d));
+        // the list sits against its corner's sides: it grows from the other two
+        let left = if self.place.ends_with("right") { self.at.0 + pic.w - w } else { self.at.0 };
+        let top = if self.place.starts_with("bottom") { self.at.1 + pic.h - h } else { self.at.1 };
+        x >= left && x < left + w && y >= top && y < top + h
     }
 
     fn leave(&mut self) {

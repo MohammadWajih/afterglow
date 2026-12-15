@@ -27,7 +27,7 @@ macro_rules! alog {
 
 /// The settings folder (the same one Tauri's app_config_dir gives), found
 /// without an AppHandle so the log starts before anything else
-fn folder(identifier: &str) -> Option<PathBuf> {
+pub fn folder(identifier: &str) -> Option<PathBuf> {
     #[cfg(windows)]
     let base = std::env::var_os("APPDATA").map(PathBuf::from);
     #[cfg(target_os = "macos")]
@@ -51,6 +51,22 @@ pub fn init(version: &str, identifier: &str) {
         }
     }
     line(&format!("afterglow: --- started, version {version}, {} ---", std::env::consts::OS));
+    catch_panics();
+}
+
+/// The running AfterGlow's log, written to by another process of ours as well
+/// (AfterGlow.scr, scr.rs): its lines are added to the end
+#[cfg(windows)]
+pub fn join(identifier: &str) {
+    if let Some(dir) = folder(identifier) {
+        if let Ok(f) = OpenOptions::new().create(true).append(true).open(dir.join("afterglow.log")) {
+            *FILE.lock().unwrap() = Some(f);
+        }
+    }
+    catch_panics();
+}
+
+fn catch_panics() {
     let default = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         let thread = std::thread::current().name().unwrap_or("unnamed").to_string();

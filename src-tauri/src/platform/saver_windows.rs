@@ -12,11 +12,16 @@
 //                            a UAC prompt, its own screensaver): ours keeps out
 //   session_locked()         the PC is locked: ours ends
 //   end_and_start_again()    give the screen back when the drawing hangs
+//   own_desktop_in_front()   the desktop this process is on gets the input
+//                            (AfterGlow.scr runs on Windows' screensaver desktop)
+//   last_input()             when the last key, click or move was, and the cursor
+//   real_pixels()            this process thinks in real pixels on every monitor
+//   end_now()                end this process at once, whatever hangs
 //   system_saver_minutes()   when Apple's screensaver starts (macOS only: None)
 //
-// and Windows' own screensaver setting, which AfterGlow no longer takes (see
-// screensaver.rs) but puts back if an earlier build did:
+// and Windows' own screensaver setting, which makes Windows start AfterGlow.scr:
 //   saver_setting()          what's set now (HKCU\Control Panel\Desktop)
+//   set_saver(...)           AfterGlow.scr as the screensaver, after N seconds, locking or not
 //   put_back_saver(...)      what was set before
 //   policy_sets_saver()      a company policy decides the screensaver: ours is ignored
 
@@ -187,6 +192,50 @@ pub fn session_locked() -> bool {
     }
 }
 
+/// Is the desktop this thread is on the one you see? Asked of our own desktop's
+/// handle: Windows' others can't always be opened.
+pub fn own_desktop_in_front() -> bool {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::StationsAndDesktops::{GetThreadDesktop, GetUserObjectInformationW, UOI_IO};
+    use windows::Win32::System::Threading::GetCurrentThreadId;
+    unsafe {
+        let Ok(desk) = GetThreadDesktop(GetCurrentThreadId()) else { return true };
+        let mut front = 0i32;
+        let asked = GetUserObjectInformationW(HANDLE(desk.0), UOI_IO, Some((&mut front as *mut i32).cast()), 4, None);
+        asked.is_err() || front != 0
+    }
+}
+
+/// When the last input was (Windows' tick count) and where the cursor is
+pub fn last_input() -> (u32, (i32, i32)) {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    let mut at = POINT::default();
+    unsafe {
+        let _ = GetLastInputInfo(&mut last);
+        let _ = GetCursorPos(&mut at);
+    }
+    (last.dwTime, (at.x, at.y))
+}
+
+pub fn real_pixels() {
+    use windows::Win32::UI::HiDpi::{SetProcessDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2};
+    unsafe {
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+}
+
+/// End this process at once, hanging threads and all
+pub fn end_now() -> ! {
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), 0);
+    }
+    std::process::abort()
+}
+
 /// End this process at once, hanging threads and all, and start AfterGlow
 /// again a few seconds later (the new one would hand over to this one if it
 /// started sooner)
@@ -264,6 +313,24 @@ pub fn saver_setting() -> SaverSetting {
 /// screensaver, its timeout or whether it's on: then Windows ignores ours.
 pub fn policy_sets_saver() -> bool {
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|&root| ["SCRNSAVE.EXE", "ScreenSaveActive", "ScreenSaveTimeOut"].iter().any(|v| text(root, POLICY, v).is_some()))
+}
+
+/// The short (8.3) form of a path, which Windows starts without trouble even
+/// with spaces in it (falls back to the path as it is)
+fn short_path(path: &str) -> String {
+    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
+    let long = wide(path);
+    let mut buf = [0u16; 1024];
+    let n = unsafe { GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buf)) } as usize;
+    if n == 0 || n >= buf.len() { path.to_string() } else { String::from_utf16_lossy(&buf[..n]) }
+}
+
+/// Make `scr` Windows' screensaver, starting after `seconds`, locking on the
+/// way back or not. Windows hears it at once.
+pub fn set_saver(scr: &std::path::Path, seconds: u32, secure: bool) -> Result<(), String> {
+    set_text("SCRNSAVE.EXE", Some(&short_path(&scr.to_string_lossy())))?;
+    apply(&SaverSetting { exe: None, active: Some("1".into()), timeout: Some(seconds.to_string()), secure: Some(if secure { "1" } else { "0" }.into()) });
+    Ok(())
 }
 
 /// Put back what was set before AfterGlow (values that weren't there are taken away again)

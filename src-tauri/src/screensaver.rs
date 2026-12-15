@@ -3,12 +3,16 @@
 // native crate's cover mode, native/src/cover.rs).
 //
 // Who starts it:
-//   - AfterGlow's own timer (start_loop), on both systems. Never Windows: see
-//     "Windows' screensaver setting" below. It doesn't start over the lock
-//     screen.
-//   - macOS: a .saver can't be made without Apple's paid signing. Apple's own screensaver should be set to Never: if it
-//     starts anyway, ours steps aside.
-//   - By hand: Settings' "start now", the tray, a shortcut, a hover corner.
+//   - Windows: Windows itself. AfterGlow.scr (scr.rs, a copy of AfterGlow's own
+//     exe beside it) is set as Windows' screensaver and draws by itself, on the
+//     desktop Windows gives it; it asks this app only for what's waiting
+//     (`live`, over the endpoint). Windows locks. Under a company policy that
+//     sets the screensaver, the timer below starts it instead.
+//   - macOS: AfterGlow's own timer (start_loop). A .saver can't be made without
+//     Apple's paid signing. Apple's own screensaver should be set to Never: if
+//     it starts anyway, ours steps aside.
+//   - By hand: Settings' "start now", the tray, a shortcut, a hover corner: in
+//     this app, on both systems. It doesn't start over the lock screen.
 //
 // While it runs the wallpaper behind the icons is paused (host.rs, reason
 // "screensaver") and sleeps after a while like a covered one; nothing is
@@ -195,7 +199,7 @@ fn is_hex(s: &str) -> bool {
 
 // ---- running ----
 
-/// It runs now
+/// It runs now, in this app
 static RUNNING: AtomicBool = AtomicBool::new(false);
 
 /// How it was started
@@ -225,10 +229,10 @@ struct Run {
 }
 
 /// Monitors as host::screens_now says them: x, y, w, h, scale
-type Screens = Vec<(i32, i32, u32, u32, f64)>;
+pub type Screens = Vec<(i32, i32, u32, u32, f64)>;
 
 /// The drawing failed this often in one run: give up (and lock)
-const MOST_AGAIN: u32 = 3;
+pub const MOST_AGAIN: u32 = 3;
 
 /// It has gone black ("then" or on battery)
 static BLACK: AtomicBool = AtomicBool::new(false);
@@ -243,14 +247,16 @@ fn run_now() -> std::sync::MutexGuard<'static, Option<Run>> {
 /// Why it didn't start, or why it stopped (for Settings)
 static LAST: Mutex<String> = Mutex::new(String::new());
 
+/// It's on the screen: in this app, or as Windows' screensaver
 pub fn running() -> bool {
-    RUNNING.load(Ordering::Relaxed)
+    RUNNING.load(Ordering::Relaxed) || scr_running()
 }
 
 /// New messages pulse on it while it runs, so they aren't missed
 /// (signals::watching); once it's black they wait for when you're back
 pub fn live_pulses(app: &AppHandle) -> bool {
-    running() && !BLACK.load(Ordering::Relaxed) && prefs(app).new_messages == "live"
+    let black = if scr_running() { &SCR_BLACK } else { &BLACK };
+    running() && !black.load(Ordering::Relaxed) && prefs(app).new_messages == "live"
 }
 
 fn prefs(app: &AppHandle) -> Prefs {
@@ -258,7 +264,7 @@ fn prefs(app: &AppHandle) -> Prefs {
 }
 
 /// The wallpaper `id` with its options for the screensaver
-fn query_for(s: &settings::Settings, id: &str, colours: &str) -> String {
+pub fn query_for(s: &settings::Settings, id: &str, colours: &str) -> String {
     let mut opts: Vec<(String, String)> = match colours {
         "own" => Vec::new(),
         _ => s.options.get(id).map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
@@ -274,7 +280,7 @@ fn query_for(s: &settings::Settings, id: &str, colours: &str) -> String {
 }
 
 /// Which wallpaper shows first
-fn first_wall(s: &settings::Settings) -> String {
+pub fn first_wall(s: &settings::Settings) -> String {
     let p = &s.screensaver;
     match p.show.as_str() {
         "one" if !p.wallpaper.is_empty() => p.wallpaper.clone(),
@@ -284,7 +290,7 @@ fn first_wall(s: &settings::Settings) -> String {
 }
 
 /// The next one when taking turns
-fn next_wall(p: &Prefs, now: &str) -> Option<String> {
+pub fn next_wall(p: &Prefs, now: &str) -> Option<String> {
     if p.show != "turns" || p.turns.len() < 2 {
         return None;
     }
@@ -319,34 +325,73 @@ fn dim_of(p: &Prefs) -> f64 {
     }
 }
 
+/// What it shows besides the wallpaper and the clock
+#[cfg(any(windows, target_os = "macos"))]
+pub struct Feed {
+    /// asked each second for the waiting list (hover::HoverState as JSON)
+    pub state: Box<dyn Fn() -> serde_json::Value + Send>,
+    /// the waiting apps and their colours, and how much is waiting in all
+    pub waiting: Vec<(String, [u8; 3])>,
+    pub count: u32,
+}
+
+#[cfg(any(windows, target_os = "macos"))]
+fn feed(app: &AppHandle) -> Feed {
+    let a = app.clone();
+    Feed {
+        state: Box::new(move || serde_json::to_value(crate::hover::state_for(&a, "screensaver")).unwrap_or_default()),
+        waiting: crate::signals::lanterns(app).into_iter().map(|l| (l.source, l.colour)).collect(),
+        count: crate::signals::total(app),
+    }
+}
+
+/// A wallpaper's options ("tint=cool&size=2") as the native crate takes them
+#[cfg(any(windows, target_os = "macos"))]
+pub fn opts_of(query: &str) -> afterglow_native::scenes::Opts {
+    query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+}
+
 /// Its windows, on every monitor, showing `wall`
 #[cfg(any(windows, target_os = "macos"))]
-fn put_up(app: &AppHandle, p: &Prefs, wall: &str, query: &str, fps: u32, screens: &Screens, black: bool) -> Result<afterglow_native::wall::Walls, String> {
+pub fn put_up(feed: Feed, p: &Prefs, wall: &str, query: &str, fps: u32, screens: &Screens, black: bool) -> Result<afterglow_native::wall::Walls, String> {
     use afterglow_native::apps::Reaction;
     use afterglow_native::cover::Cover;
     use afterglow_native::wall::{Calls, Msg, Options, Rect, Walls};
 
     let monitors = screens.iter().map(|&(x, y, w, h, scale)| Rect { x, y, w, h, scale: scale as f32 }).collect();
-    let opts = query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
-    let options = Options { scene: wall.to_string(), opts, monitors, behind_icons: false, cover: Some(Cover { move_wakes: p.ends == "any" }), fps: fps.max(1), stats: false };
-    let a = app.clone();
-    let state = Box::new(move || serde_json::to_value(crate::hover::state_for(&a, "screensaver")).unwrap_or_default());
+    let options = Options { scene: wall.to_string(), opts: opts_of(query), monitors, behind_icons: false, cover: Some(Cover { move_wakes: p.ends == "any" }), fps: fps.max(1), stats: false };
     // nothing is marked seen or done from the screensaver: it has no cursor
-    let calls = Calls { seen: Box::new(|_| {}), state, act: Box::new(|_| Ok(String::new())), toggle: Box::new(|| {}) };
+    let calls = Calls { seen: Box::new(|_| {}), state: feed.state, act: Box::new(|_| Ok(String::new())), toggle: Box::new(|| {}) };
     let walls = Walls::open(options, calls)?;
     walls.send(Msg::Event("clock".into(), clock_event(p)));
     walls.send(Msg::Event("hover".into(), hover_event(p)));
     // OLED care's shift keeps a still clock from burning in; its black cover is the "then: black"
     walls.send(Msg::Event("oled".into(), serde_json::json!({ "on": true, "rest": black })));
-    let blank: Vec<bool> = screens.iter().map(|&(x, y, ..)| black || (p.monitors == "main" && !(x == 0 && y == 0))).collect();
-    walls.send(Msg::Event("cover".into(), serde_json::json!({ "on": true, "dim": dim_of(p), "blank": blank })));
-    let waiting = if p.lanterns() { crate::signals::lanterns(app).into_iter().map(|l| (l.source, l.colour)).collect() } else { Vec::new() };
-    walls.send(Msg::Reaction(Reaction::Lanterns(waiting)));
-    walls.send(Msg::Reaction(Reaction::Count(if p.lanterns() { crate::signals::total(app) } else { 0 })));
+    walls.send(Msg::Event("cover".into(), cover_event(p, screens, black)));
+    walls.send(Msg::Reaction(Reaction::Lanterns(if p.lanterns() { feed.waiting } else { Vec::new() })));
+    walls.send(Msg::Reaction(Reaction::Count(if p.lanterns() { feed.count } else { 0 })));
     if black {
         walls.send(Msg::Paused(vec![true; screens.len()]));
     }
     Ok(walls)
+}
+
+/// How dim it is, and which monitors are black from the start
+#[cfg(any(windows, target_os = "macos"))]
+fn cover_event(p: &Prefs, screens: &Screens, black: bool) -> serde_json::Value {
+    let blank: Vec<bool> = screens.iter().map(|&(x, y, ..)| black || (p.monitors == "main" && !(x == 0 && y == 0))).collect();
+    serde_json::json!({ "on": true, "dim": dim_of(p), "blank": blank })
+}
+
+/// Fade it to black, or bring the picture back
+#[cfg(any(windows, target_os = "macos"))]
+pub fn show_black(walls: &afterglow_native::wall::Walls, p: &Prefs, screens: &Screens, black: bool) {
+    use afterglow_native::wall::Msg;
+    walls.send(Msg::Event("oled".into(), serde_json::json!({ "on": true, "rest": black })));
+    if !black {
+        walls.send(Msg::Event("cover".into(), cover_event(p, screens, false)));
+    }
+    walls.send(Msg::Paused(vec![black; screens.len()]));
 }
 
 /// Start it. Err: why not (already running, nothing to draw ...).
@@ -377,7 +422,7 @@ pub fn start(app: &AppHandle, by: By) -> Result<(), String> {
             return Err("no monitors".into());
         }
         afterglow_native::wall::on_stuck(give_up_the_screen);
-        let walls = put_up(app, &p, &wall, &query, fps, &screens, false)?;
+        let walls = put_up(feed(app), &p, &wall, &query, fps, &screens, false)?;
         if p.then == "keep" {
             crate::platform::hold_screen(true);
         }
@@ -486,7 +531,18 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
             "echo" => true,
             _ => false,
         };
-        if let (true, Some(r)) = (pass, crate::nativewall::parse_reaction(value)) {
+        if !pass {
+            return;
+        }
+        if scr_running() {
+            let mut said = SAID.lock().unwrap();
+            said.0 += 1;
+            let n = said.0;
+            said.1.push_back((n, value.clone()));
+            while said.1.len() > 40 {
+                said.1.pop_front();
+            }
+        } else if let Some(r) = crate::nativewall::parse_reaction(value) {
             send(afterglow_native::wall::Msg::Reaction(r));
         }
     }
@@ -504,7 +560,8 @@ fn held(p: &Prefs) -> Option<&'static str> {
     if p.hold_calls && crate::platform::mic_or_camera_in_use() {
         return Some("the microphone or camera is in use");
     }
-    if p.hold_video && crate::platform::screen_held_on() {
+    // (Windows' own timer never starts one then; asking would also find our own hold)
+    if p.hold_video && !windows_starts_it() && crate::platform::screen_held_on() {
         return Some("an app keeps the screen on");
     }
     None
@@ -533,7 +590,7 @@ impl Timer {
 }
 
 /// So many minutes (AFTERGLOW_SAVER_MINUTE: how many seconds a minute lasts, for testing)
-fn minutes(n: u32) -> Duration {
+pub fn minutes(n: u32) -> Duration {
     let minute: f64 = std::env::var("AFTERGLOW_SAVER_MINUTE").ok().and_then(|v| v.parse().ok()).filter(|s: &f64| s.is_finite() && *s > 0.0).unwrap_or(60.0);
     Duration::from_secs_f64(n as f64 * minute)
 }
@@ -543,10 +600,13 @@ pub fn start_loop(app: &AppHandle) {
     std::thread::spawn(move || {
         let mut timer = Timer { clear: Instant::now(), armed: true };
         let mut clock = std::time::SystemTime::now();
+        let mut looks = 0u32;
+        // our "keep the screen on" while Windows mustn't start it
+        let mut holding = false;
         loop {
             let p = prefs(&app);
             LOCKS.store(p.lock, Ordering::Relaxed);
-            if running() {
+            if RUNNING.load(Ordering::Relaxed) {
                 // looked at ten times a second, so the lock follows your first key at once
                 for _ in 0..10 {
                     std::thread::sleep(Duration::from_millis(100));
@@ -567,11 +627,24 @@ pub fn start_loop(app: &AppHandle) {
             if slept {
                 timer.clear = Instant::now();
             }
-            if !p.on {
+            looks = looks.wrapping_add(1);
+            #[cfg(windows)]
+            if looks % 2 == 0 {
+                watch_windows(&app, looks % 60 == 0);
+            }
+            let hold = if p.on { held(&p) } else { None };
+            // Windows starts it: a call or a fullscreen app holds it back with a
+            // "keep the screen on" of ours (Windows sees to videos by itself)
+            let ours = windows_starts_it();
+            let hold_back = p.on && ours && hold.is_some();
+            if hold_back != holding {
+                crate::platform::hold_screen(hold_back);
+                holding = hold_back;
+            }
+            if !p.on || ours {
                 timer.clear = Instant::now();
                 continue;
             }
-            let hold = held(&p);
             let paused = app.state::<Host>().user_paused.load(Ordering::Relaxed);
             let against = hold.is_some() || paused || crate::platform::system_saver_running();
             if !timer.due(crate::platform::idle_seconds(), minutes(p.after).as_secs_f64(), against, Instant::now()) {
@@ -637,7 +710,7 @@ fn put_up_again(app: &AppHandle, p: &Prefs, screens: Screens, failed: bool) {
     run.changed = None;
     run.again += failed as u32;
     // the new windows first, then the old ones go: the desktop never shows between
-    let walls = put_up(app, p, &run.wall, &query, fps, &run.screens, BLACK.load(Ordering::Relaxed));
+    let walls = put_up(feed(app), p, &run.wall, &query, fps, &run.screens, BLACK.load(Ordering::Relaxed));
     if let (Ok(walls), false) = (&walls, failed) {
         let _ = walls.wait_ready(Duration::from_secs(3)); // (not ready: ended() finds out why)
     }
@@ -674,7 +747,7 @@ fn gone(app: &AppHandle, by: By, why: Over) {
 /// Monitors to cover now instead of `now`? Only once two looks in a row agree
 /// (plugging one in changes things several times), and never none at all:
 /// monitors that went to sleep can be gone for a while.
-fn other_monitors(now: &Screens, seen: Screens, changed: &mut Option<Screens>) -> Option<Screens> {
+pub fn other_monitors(now: &Screens, seen: Screens, changed: &mut Option<Screens>) -> Option<Screens> {
     if seen.is_empty() || seen == *now {
         *changed = None;
         return None;
@@ -693,7 +766,8 @@ fn tick(app: &AppHandle, p: &Prefs) {
     {
         use afterglow_native::wall::Msg;
         // the PC was locked, or Apple's own screensaver came up: ours steps aside
-        if crate::platform::session_locked() || (cfg!(target_os = "macos") && crate::platform::system_saver_running()) {
+        // (or Windows started AfterGlow.scr, after one started here by hand)
+        if crate::platform::session_locked() || scr_running() || (cfg!(target_os = "macos") && crate::platform::system_saver_running()) {
             stop(app, Over::SystemInFront, true);
             return;
         }
@@ -713,12 +787,7 @@ fn tick(app: &AppHandle, p: &Prefs) {
         let black = late || (battery && p.battery == "black");
         if black != BLACK.swap(black, Ordering::Relaxed) {
             crate::alog!("afterglow: screensaver {}", if black { "gone black" } else { "showing again" });
-            let blank: Vec<bool> = r.screens.iter().map(|&(x, y, ..)| p.monitors == "main" && !(x == 0 && y == 0)).collect();
-            r.walls.send(Msg::Event("oled".into(), serde_json::json!({ "on": true, "rest": black })));
-            if !black {
-                r.walls.send(Msg::Event("cover".into(), serde_json::json!({ "on": true, "dim": dim_of(p), "blank": blank })));
-            }
-            r.walls.send(Msg::Paused(vec![black; r.screens.len()]));
+            show_black(&r.walls, p, &r.screens, black);
             if black && late && p.then == "sleep" {
                 crate::platform::screen_off();
             }
@@ -730,8 +799,7 @@ fn tick(app: &AppHandle, p: &Prefs) {
                 let host = app.state::<Host>();
                 let query = query_for(&host.settings.lock().unwrap(), &next, &p.colours);
                 if crate::nativewall::why_not(&next, &query).is_none() {
-                    let opts = query.split('&').filter_map(|part| part.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect();
-                    r.walls.send(Msg::Scene(next.clone(), opts));
+                    r.walls.send(Msg::Scene(next.clone(), opts_of(&query)));
                     r.wall = next;
                 }
             }
@@ -742,42 +810,174 @@ fn tick(app: &AppHandle, p: &Prefs) {
     let _ = (app, p);
 }
 
-// ---- Windows' screensaver setting ----
+// ---- Windows' screensaver ----
 //
-// AfterGlow is never Windows' screensaver: Windows runs a screensaver on a
-// desktop of its own (the one the lock screen uses), which AfterGlow's
-// windows on the ordinary desktop can't draw on or hear input from. 0.3.0's
-// first builds set AfterGlow.scr there, and the PC went grey with no way back
-// but a restart. AfterGlow's own timer starts it instead (start_loop), on the
-// ordinary desktop, and locks with LockWorkStation when it ends.
+// While it's on, AfterGlow.scr is Windows' screensaver: HKCU\Control
+// Panel\Desktop, what was there before kept in screensaver-backup.json and put
+// back when it's switched off, when AfterGlow is uninstalled
+// (`--give-back-screensaver`, windows/hooks.nsh) and when AfterGlow.scr
+// failed twice (scr.rs gives it back by itself, without this app).
+//
+// The rule 0.3.0's first builds broke, and froze a PC: Windows runs its
+// screensaver on a desktop of its own. Nothing in this app can draw there or
+// hear a key from there, so AfterGlow.scr never waits for this app.
 
-/// Windows' setting before an earlier build took it, kept in the config folder
-#[cfg(windows)]
-fn backup_file(app: &AppHandle) -> Option<std::path::PathBuf> {
-    app.path().app_config_dir().ok().map(|d| d.join("screensaver-backup.json"))
+/// AfterGlow.scr is set as Windows' screensaver (else our own timer starts it)
+static HANDED: AtomicBool = AtomicBool::new(false);
+
+pub fn windows_starts_it() -> bool {
+    HANDED.load(Ordering::Relaxed)
 }
 
-/// Undo what an earlier build did: Windows' own screensaver setting back as it
-/// was, or at least AfterGlow.scr out of it. Run at start and on every change.
-pub fn sync_windows(app: &AppHandle) {
+/// What to do about Windows' setting
+#[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Hand {
+    /// set AfterGlow.scr (keeping what was there, unless it's ours already)
+    Take,
+    /// put back what was there before
+    GiveBack,
+    /// someone chose another screensaver in Windows since: theirs stays, ours goes off
+    LetGo,
+    Nothing,
+}
+
+/// `asked`: by a change in Settings (not at start). `ours`: AfterGlow.scr is
+/// what's set now. `taken`: we have set it before and not given it back.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn hand(on: bool, policy: bool, asked: bool, ours: bool, taken: bool) -> Hand {
+    match (on && !policy, ours, taken) {
+        (true, false, true) if !asked => Hand::LetGo,
+        (true, ..) => Hand::Take,
+        (false, false, false) => Hand::Nothing,
+        (false, ..) => Hand::GiveBack,
+    }
+}
+
+/// Windows' screensaver setting as it should be now. Run at start and on every
+/// change in Settings (`asked`).
+pub fn sync_windows(app: &AppHandle, asked: bool) {
     #[cfg(windows)]
     {
-        let ours = |s: &crate::platform::SaverSetting| s.exe.as_deref().is_some_and(|e| e.to_ascii_lowercase().ends_with("afterglow.scr") || e.to_ascii_lowercase().contains("afterg~"));
-        let Some(backup) = backup_file(app) else { return };
-        if let Some(before) = std::fs::read_to_string(&backup).ok().and_then(|t| serde_json::from_str::<crate::platform::SaverSetting>(&t).ok()) {
-            crate::platform::put_back_saver(&before);
-            let _ = std::fs::remove_file(&backup);
-            crate::alog!("afterglow: screensaver: Windows' own setting put back");
-        } else if ours(&crate::platform::saver_setting()) {
-            crate::platform::put_back_saver(&crate::platform::SaverSetting::default());
-            crate::alog!("afterglow: screensaver: AfterGlow taken out of Windows' screensaver setting");
+        use crate::scr;
+        let Ok(dir) = app.path().app_config_dir() else { return };
+        if asked {
+            scr::Fails::clear(&dir); // switched on again after it failed: a fresh start
+        } else if scr::Fails::read(&dir).gave_back {
+            return; // (watch_windows switches it off)
         }
-        if let Ok(exe) = std::env::current_exe() {
-            let _ = std::fs::remove_file(exe.with_file_name("AfterGlow.scr"));
+        let (on, after, lock) = {
+            let p = prefs(app);
+            (p.on, p.after, p.lock)
+        };
+        let now = crate::platform::saver_setting();
+        let backup = scr::backup_file(&dir);
+        let act = hand(on, crate::platform::policy_sets_saver(), asked, scr::is_ours(&now), backup.exists());
+        match act {
+            Hand::Take => {
+                // what was there before is kept first: without that nothing is taken
+                let kept = scr::is_ours(&now) || std::fs::write(&backup, serde_json::to_string_pretty(&now).unwrap_or_default()).is_ok();
+                let set = if kept { scr::make().and_then(|path| crate::platform::set_saver(&path, (minutes(after).as_secs() as u32).max(1), lock)) } else { Err("the setting before it couldn't be kept".into()) };
+                HANDED.store(set.is_ok(), Ordering::Relaxed);
+                match set {
+                    Ok(()) => crate::alog!("afterglow: screensaver: Windows starts AfterGlow.scr after {after} min{}", if lock { ", and locks" } else { "" }),
+                    Err(e) => {
+                        scr::give_back(&dir);
+                        crate::alog!("afterglow: screensaver: Windows can't start it ({e}): AfterGlow's own timer does");
+                    }
+                }
+            }
+            Hand::GiveBack => {
+                HANDED.store(false, Ordering::Relaxed);
+                scr::give_back(&dir);
+                crate::alog!("afterglow: screensaver: Windows' own setting put back");
+            }
+            Hand::LetGo => {
+                let _ = std::fs::remove_file(&backup);
+                switch_off(app, "another screensaver was chosen in Windows' settings");
+            }
+            Hand::Nothing => HANDED.store(false, Ordering::Relaxed),
+        }
+        if !on {
+            scr::remove();
         }
     }
     #[cfg(not(windows))]
-    let _ = app;
+    let _ = (app, asked);
+}
+
+/// Every other second: has AfterGlow.scr given up? And once a minute: is it
+/// still there (an antivirus may have taken it), and still the one chosen in
+/// Windows' own settings?
+#[cfg(windows)]
+fn watch_windows(app: &AppHandle, look_around: bool) {
+    use crate::scr;
+    let Ok(dir) = app.path().app_config_dir() else { return };
+    let fails = scr::Fails::read(&dir);
+    if fails.gave_back {
+        scr::Fails::clear(&dir);
+        switch_off(app, &format!("it couldn't draw twice in a row ({}), so Windows has its own setting back", fails.why));
+    } else if look_around && windows_starts_it() {
+        if !scr::is_ours(&crate::platform::saver_setting()) {
+            let _ = std::fs::remove_file(scr::backup_file(&dir));
+            switch_off(app, "another screensaver was chosen in Windows' settings");
+        } else if !scr::path().is_some_and(|p| p.exists()) {
+            crate::alog!("afterglow: screensaver: AfterGlow.scr is gone: AfterGlow's own timer starts it");
+            HANDED.store(false, Ordering::Relaxed);
+            scr::give_back(&dir);
+        }
+    }
+}
+
+/// The screensaver off, as if in Settings, and why
+#[cfg(windows)]
+fn switch_off(app: &AppHandle, why: &str) {
+    crate::alog!("afterglow: screensaver switched off: {why}");
+    HANDED.store(false, Ordering::Relaxed);
+    *LAST.lock().unwrap() = format!("switched off: {why}");
+    let host = app.state::<Host>();
+    let snapshot = {
+        let mut s = host.settings.lock().unwrap();
+        s.screensaver.on = false;
+        s.clone()
+    };
+    settings::save(app, &snapshot);
+    crate::tray::sync(app);
+}
+
+// ---- what AfterGlow.scr asks for while it runs (endpoint.rs) ----
+
+/// When AfterGlow.scr last asked
+static SCR_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+static SCR_BLACK: AtomicBool = AtomicBool::new(false);
+/// Reactions since then, numbered, for it to fetch
+static SAID: Mutex<(u64, std::collections::VecDeque<(u64, serde_json::Value)>)> = Mutex::new((0, std::collections::VecDeque::new()));
+
+/// AfterGlow.scr is on the screen (it asks every second)
+fn scr_running() -> bool {
+    SCR_ASKED.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|t| t.elapsed() < Duration::from_millis(3500))
+}
+
+/// What's waiting, and the reactions after number `since`
+#[cfg(windows)]
+pub fn live(app: &AppHandle, since: Option<u64>, black: bool) -> serde_json::Value {
+    let first = !scr_running();
+    SCR_BLACK.store(black, Ordering::Relaxed);
+    *SCR_ASKED.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
+    if first {
+        crate::alog!("afterglow: screensaver on (Windows')");
+        host::apply_pause(app);
+    }
+    let said = SAID.lock().unwrap();
+    let since = since.unwrap_or(said.0);
+    let reactions: Vec<&serde_json::Value> = said.1.iter().filter(|(n, _)| *n > since).map(|(_, v)| v).collect();
+    let reply = serde_json::json!({ "seq": said.0, "reactions": reactions });
+    drop(said);
+    let mut reply = reply;
+    reply["state"] = serde_json::to_value(crate::hover::state_for(app, "screensaver")).unwrap_or_default();
+    reply["waiting"] = crate::signals::lanterns(app).into_iter().map(|l| serde_json::json!([l.source, l.colour])).collect();
+    reply["count"] = crate::signals::total(app).into();
+    reply
 }
 
 // ---- Settings ----
@@ -786,8 +986,9 @@ pub fn sync_windows(app: &AppHandle) {
 pub struct State {
     pub prefs: Prefs,
     pub running: bool,
-    /// "timer" (AfterGlow's own timer, Windows) | "policy" (the same, and a
-    /// company sets Windows' own screensaver too) | "mac" | "other"
+    /// "windows" (Windows starts it) | "policy" (a company sets the
+    /// screensaver: AfterGlow's own timer) | "timer" (Windows couldn't be
+    /// given it: the same) | "mac" | "other"
     pub system: &'static str,
     /// Apple's own screensaver starts after this many minutes (macOS; None: never)
     pub apple_minutes: Option<u32>,
@@ -803,7 +1004,13 @@ pub fn screensaver_state(app: AppHandle) -> State {
     let system = if cfg!(target_os = "macos") {
         "mac"
     } else if cfg!(windows) {
-        if crate::platform::policy_sets_saver() { "policy" } else { "timer" }
+        if crate::platform::policy_sets_saver() {
+            "policy"
+        } else if windows_starts_it() || !p.on {
+            "windows"
+        } else {
+            "timer"
+        }
     } else {
         "other"
     };
@@ -830,7 +1037,10 @@ pub fn set_screensaver(app: AppHandle, prefs: Prefs) -> Result<(), String> {
     };
     settings::save(&app, &snapshot);
     if (was.on, was.after, was.lock) != (prefs.on, prefs.after, prefs.lock) {
-        sync_windows(&app);
+        if prefs.on {
+            LAST.lock().unwrap().clear();
+        }
+        sync_windows(&app, true);
     }
     crate::tray::sync(&app);
     Ok(())
@@ -841,12 +1051,14 @@ pub fn start_screensaver(app: AppHandle) -> Result<(), String> {
     start(&app, By::Hand)
 }
 
-/// Settings → screensaver's "open Lock Screen settings" (macOS)
+/// Settings → screensaver's "open Windows' screensaver settings" / "open Lock Screen settings"
 #[tauri::command]
 pub fn open_system_saver_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    let r = std::process::Command::new("control.exe").args(["desk.cpl,,@screensaver"]).spawn();
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension").spawn();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let r: std::io::Result<()> = Err(std::io::Error::other("not on this system"));
     r.map(|_| ()).map_err(|e| e.to_string())
 }
@@ -854,6 +1066,26 @@ pub fn open_system_saver_settings() -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn windows_setting_is_taken_and_given_back_at_the_right_times() {
+        // on: taken, at start and when asked, whether it's ours already or not
+        assert_eq!(hand(true, false, true, false, false), Hand::Take);
+        assert_eq!(hand(true, false, false, false, false), Hand::Take);
+        assert_eq!(hand(true, false, false, true, true), Hand::Take);
+        // another one chosen in Windows since: theirs stays, until ours is asked for again
+        assert_eq!(hand(true, false, false, false, true), Hand::LetGo);
+        assert_eq!(hand(true, false, true, false, true), Hand::Take);
+        // off, or a company decides: given back if it was ever ours
+        for (on, policy) in [(false, false), (true, true)] {
+            for asked in [true, false] {
+                assert_eq!(hand(on, policy, asked, true, true), Hand::GiveBack);
+                assert_eq!(hand(on, policy, asked, true, false), Hand::GiveBack);
+                assert_eq!(hand(on, policy, asked, false, true), Hand::GiveBack);
+                assert_eq!(hand(on, policy, asked, false, false), Hand::Nothing);
+            }
+        }
+    }
 
     #[test]
     fn the_timer_waits_its_whole_time_after_anything_spoke_against_it() {

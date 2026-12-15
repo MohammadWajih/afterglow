@@ -212,6 +212,13 @@ fn path(app: &AppHandle) -> Option<PathBuf> {
     app.path().app_config_dir().ok().map(|dir| dir.join("settings.json"))
 }
 
+/// The settings as saved in folder `dir`, without an app to ask and without
+/// touching the file (AfterGlow.scr, scr.rs); defaults if it can't be read
+#[cfg(windows)]
+pub fn load_from(dir: &std::path::Path) -> Settings {
+    tidy(fs::read_to_string(dir.join("settings.json")).ok().and_then(|t| parse(&t).ok()).unwrap_or_default())
+}
+
 pub fn load(app: &AppHandle) -> Settings {
     // A file that can't be read must not be lost: the next save would write
     // defaults over it. So a byte-order mark (some editors add one) is

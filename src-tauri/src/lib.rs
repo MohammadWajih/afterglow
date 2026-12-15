@@ -60,9 +60,14 @@ mod tray;
 mod updates;
 mod winstate;
 
+/// tauri.conf.json, as built in (AfterGlow.scr reads its identifier too)
+pub(crate) fn context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let context = tauri::generate_context!();
+    let context = context();
     logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
     tauri::Builder::default()
         // A second launch just opens the settings window of the running one,
@@ -200,8 +205,8 @@ pub fn run() {
             calendar::start(app.handle());
             updates::start(app.handle());
             shortcuts::start(app.handle());
-            // undo an earlier build's hold on Windows' screensaver setting; then our own timer
-            screensaver::sync_windows(app.handle());
+            // Windows' screensaver setting as it should be; then our own timer
+            screensaver::sync_windows(app.handle(), false);
             screensaver::start_loop(app.handle());
             tray::repoint_autostart(app.handle());
             // the first start after installing: Settings opens on the setup

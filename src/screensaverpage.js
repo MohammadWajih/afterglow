@@ -24,7 +24,8 @@ export const DEFAULTS = {
 export function statusOf(st) {
   const p = st.prefs;
   if (st.running) return { state: "on", title: "running now", sub: "a key, a click" + (p.ends === "any" ? " or a move" : "") + " ends it" };
-  if (!p.on) return { state: "", title: "off", sub: "the screen goes dark the way it always has" };
+  // (a note while it's off: why it switched itself off)
+  if (!p.on) return { state: st.note ? "warn" : "", title: "off", sub: st.note || "the screen goes dark the way it always has" };
   const sub = st.held ? `held back now: ${st.held}` : st.note || "";
   return { state: st.held ? "warn" : "on", title: `on · starts after ${p.after} min without input`, sub };
 }
@@ -32,7 +33,8 @@ export function statusOf(st) {
 /** Who starts it, said under the status */
 export function whoStarts(system) {
   return {
-    timer: "Started by AfterGlow's own timer while AfterGlow runs (Windows' own screensaver setting is left as it is).",
+    windows: "Started by Windows: it's Windows' screensaver while this is on.",
+    timer: "Started by AfterGlow's own timer while AfterGlow runs (Windows couldn't be given it).",
     policy: "Started by AfterGlow's own timer (your company's screensaver can't be changed).",
     mac: "Started by AfterGlow's own timer.",
   }[system] ?? "";
@@ -48,7 +50,7 @@ export function previewWall(p, desktop) {
 export function startScreensaver({ invoke, pics, settings, query }) {
   const page = $("#page-screensaver");
   const note = $("#ss-note");
-  let st = { prefs: { ...DEFAULTS }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "timer", apple_minutes: null, note: "", held: "" };
+  let st = { prefs: { ...DEFAULTS }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: null, note: "", held: "" };
   let changedAt = -Infinity;
   let shownWall = "";
 
@@ -108,6 +110,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     $("#ss-pick-hint").innerHTML = p.show === "turns" ? `Tick the ones to take turns. It starts with your favourites (<span class="ss-fav">&lt;3</span>).` : `Pick the wallpaper for the screensaver. <span class="ss-fav">&lt;3</span> = a favourite.`;
     if (!$("#ss-pick").hidden) cards();
 
+    $("#ss-windows").hidden = st.system !== "windows";
     $("#ss-policy").hidden = st.system !== "policy";
     $("#ss-mac").hidden = st.system !== "mac";
     const apple = $("#ss-apple");

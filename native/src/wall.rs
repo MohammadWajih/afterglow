@@ -360,6 +360,12 @@ fn since_opened() -> f64 {
     OPENED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0.0, |o| o.0.elapsed().as_secs_f64())
 }
 
+/// Has input ended the screensaver? True at once, also while its drawing hangs
+/// (AfterGlow.scr asks this instead of waiting for the windows to go)
+pub fn woken() -> bool {
+    WOKEN.load(Ordering::Relaxed)
+}
+
 /// What the app does when input has ended the screensaver but its windows are
 /// still up `cover::STUCK` seconds later (the drawing hangs): whatever it
 /// takes to give the screen back
@@ -1259,13 +1265,18 @@ fn cursor_in(hwnd: HWND) -> Option<(f32, f32)> {
     }
 }
 
-/// Every monitor's rectangle on the virtual screen (for the test program; the app has its own list)
+/// Every monitor's rectangle on the virtual screen and its scale (for the test
+/// program and AfterGlow.scr; the app has its own list)
 pub fn monitors() -> Vec<Rect> {
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
-    unsafe extern "system" fn each(_: HMONITOR, _: HDC, r: *mut windows::Win32::Foundation::RECT, out: LPARAM) -> BOOL {
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, r: *mut windows::Win32::Foundation::RECT, out: LPARAM) -> BOOL {
         unsafe {
             let r = *r;
-            (*(out.0 as *mut Vec<Rect>)).push(Rect { x: r.left, y: r.top, w: (r.right - r.left) as u32, h: (r.bottom - r.top) as u32, scale: 1.0 });
+            // (96 for a process that isn't DPI aware)
+            let (mut dpi, mut y) = (96u32, 96u32);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut y);
+            (*(out.0 as *mut Vec<Rect>)).push(Rect { x: r.left, y: r.top, w: (r.right - r.left) as u32, h: (r.bottom - r.top) as u32, scale: dpi.max(96) as f32 / 96.0 });
         }
         true.into()
     }

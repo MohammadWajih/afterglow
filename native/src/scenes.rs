@@ -19,6 +19,7 @@ mod clock;
 mod clockfonts;
 pub mod clockstyles;
 pub mod clocktime;
+mod dashboard;
 mod crtclock;
 mod glowclock;
 mod sysfont;
@@ -163,6 +164,7 @@ pub const ALL: &[Scene] = &[
     Scene { name: "cloudsea", fps: 20, make: glow::cloudsea, cpu: Some(Cpu { make: glow::cloudsea_cpu, fps: 6, slowed: true, by_look: None }) },
     Scene { name: "paws", fps: 15, make: paws::paws, cpu: Some(Cpu { make: paws::paws_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "radar", fps: 20, make: radar::radar, cpu: Some(Cpu { make: radar::radar_cpu, fps: 15, slowed: false, by_look: None }) },
+    Scene { name: "dashboard", fps: 15, make: dashboard::dashboard, cpu: Some(Cpu { make: dashboard::dashboard_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "impossible", fps: 20, make: impossible::impossible, cpu: Some(Cpu { make: impossible::impossible_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "silicon", fps: 20, make: silicon::stacked_chips, cpu: Some(Cpu { make: silicon::stacked_chips_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "silicon-processor", fps: 20, make: silicon::processor_chip, cpu: Some(Cpu { make: silicon::processor_chip_cpu, fps: 15, slowed: false, by_look: None }) },

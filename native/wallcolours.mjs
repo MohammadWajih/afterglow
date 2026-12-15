@@ -12,7 +12,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const check = process.argv.includes("--check");
 const { wallColours } = await import("../src/wallpapers/clockcolours.js");
 
-const WALLS = ["jellyfish", "big-jellyfish", "blackcat", "paws", "cloudsea", "shimmer", "pond", "sakura", "constellation", "blackhole", "planet", "worldmap", "ink", "startrails", "currents", "magnet", "attractor", "silk", "drape", "marble", "satin", "radar", "circuit", "silicon", "silicon-processor", "silicon-dark", "impossible"];
+const WALLS = ["jellyfish", "big-jellyfish", "blackcat", "paws", "cloudsea", "shimmer", "pond", "sakura", "constellation", "blackhole", "planet", "worldmap", "ink", "startrails", "currents", "magnet", "attractor", "silk", "drape", "marble", "satin", "radar", "dashboard", "circuit", "silicon", "silicon-processor", "silicon-dark", "impossible"];
 const TINTS = ["cool", "warm", "grey", "green", "amber", "ice", "white", "fire", "spectrum", "colour", "pink", "emerald", "wine", "violet", "bluegold", "red", "nooshie", "sylvester", "mishka"];
 const lit = (c) => `[[${c[0].join(", ")}], [${c[1].join(", ")}]]`;
 let arms = "";

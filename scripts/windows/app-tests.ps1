@@ -57,7 +57,7 @@ $log = Join-Path $env:APPDATA "$Identifier\afterglow.log"   # each identifier lo
 # version on the path tested (every wallpaper has one since WS1)
 $homeWall = if ($Renderer -eq "cpu") { "radar" } else { "jellyfish" }
 $all = @("jellyfish", "big-jellyfish", "blackcat", "clock", "shimmer", "pond", "silk", "drape", "marble", "satin", "planet", "worldmap", "ink", "currents", "magnet", "paws", "sakura",
-    "constellation", "silicon", "silicon-processor", "silicon-dark", "circuit", "attractor", "impossible", "radar", "cloudsea", "startrails", "blackhole")
+    "constellation", "silicon", "silicon-processor", "silicon-dark", "circuit", "attractor", "impossible", "radar", "dashboard", "cloudsea", "startrails", "blackhole")
 if (-not $Wallpapers.Count) { $Wallpapers = $all }
 
 # ---- the log ----

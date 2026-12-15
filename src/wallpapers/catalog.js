@@ -178,6 +178,13 @@ export const DETAILS = {
     flash: "The whole screen flares.",
     hover: "None.",
   },
+  dashboard: {
+    about: "This computer at work, as a control panel in characters: gauges, temperatures, cores, charts of the last ten minutes. The numbers are read here and stay here.",
+    message: "A dotted line in the app's colour marks the moment on every chart, the cpu gauge takes its colour for a while, and the alert panel lights up.",
+    waiting: "Each app is a row in the alert panel with a blinking light. Rest your cursor on its row for a moment to mark it seen.",
+    flash: "Everything brightens for a moment.",
+    hover: "None.",
+  },
   circuit: {
     about: "A dark circuit board at work: packets of bits run between the chips, the copper glows on behind them, and what arrives changes what a chip shows.",
     message: "A packet in the app's colour runs in from the edge and is passed on from chip to chip.",
@@ -492,6 +499,14 @@ export const WALLPAPERS = [
     about: "A long exposure of the stars over mountains.",
     tag: "sky",
     options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["colour", "star colours"], ["cool", "cool"], ["warm", "warm"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "dashboard",
+    name: "dashboard",
+    about: "This computer's own numbers as a control panel; waiting apps are alerts.",
+    tag: "tech",
+    options: [PHOSPHOR, CRT],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

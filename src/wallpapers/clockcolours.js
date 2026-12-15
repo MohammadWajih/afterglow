@@ -120,6 +120,7 @@ const WALLS = {
     return [pale(bytes(p.hi), 0.4), readable(bytes(p.line))];
   },
   radar: phosphor,
+  dashboard: phosphor,
   circuit: phosphor,
   silicon: phosphor,
   "silicon-processor": phosphor,

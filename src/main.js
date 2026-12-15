@@ -474,10 +474,10 @@ function markShowing() {
   }
 }
 
-// ---- favourites: a star on each card (settings.rs set_favourite). Starred
-// ones come first, in the order they were starred; the rest as the catalog
+// ---- favourites: a <3 on each card (settings.rs set_favourite). Favourites
+// come first, in the order they were picked; the rest as the catalog
 // has them. The tray menu lists the same ones (tray.rs).
-const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"/></svg>';
+const HEART = '<span aria-hidden="true">&lt;3</span>';
 function orderCards() {
   const favs = settings.favourites.filter((id) => cards.has(id));
   const rest = WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id));
@@ -487,15 +487,15 @@ function orderCards() {
   for (const id of order) {
     const card = cards.get(id);
     const on = favs.includes(id);
-    card.star.setAttribute("aria-pressed", String(on));
-    card.star.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
-    card.star.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
+    card.fav.setAttribute("aria-pressed", String(on));
+    card.fav.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
+    card.fav.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
     if (moved) $("#cards").append(card.el);
   }
   if (held && held !== document.activeElement && $("#cards").contains(held)) held.focus({ preventScroll: true });
 }
-async function star(card) {
-  const on = card.star.getAttribute("aria-pressed") !== "true";
+async function favourite(card) {
+  const on = card.fav.getAttribute("aria-pressed") !== "true";
   try {
     settings.favourites = (await invoke("set_favourite", { id: card.id, on })) ?? settings.favourites;
     orderCards();
@@ -552,7 +552,7 @@ for (const w of WALLPAPERS) {
   el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><img alt="" /><button type="button" class="star" aria-pressed="false">${STAR}</button></div>
+    <div class="preview"><img alt="" /><button type="button" class="fav" aria-pressed="false">${HEART}</button></div>
     <div class="body">
       <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
@@ -586,7 +586,7 @@ for (const w of WALLPAPERS) {
   }
   el.dataset.tag = w.tag ?? "";
   el.dataset.id = w.id;
-  const card = { id: w.id, name: w.name, el, star: $(".star", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
+  const card = { id: w.id, name: w.name, el, fav: $(".fav", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
   // live only while the cursor rests on it (or it has the keyboard's focus)
   el.addEventListener("pointerenter", () => goLive(card));
   el.addEventListener("pointerleave", () => stopLive(card));
@@ -603,9 +603,9 @@ for (const w of WALLPAPERS) {
     });
   card.button.addEventListener("click", () => choose(w.id));
   $(".still", detail).addEventListener("click", (e) => saveStill(w.id, e.currentTarget, $(".wd-note", detail)));
-  // the star is its own button: it never opens the wallpaper's page
-  card.star.addEventListener("click", (e) => (e.stopPropagation(), star(card)));
-  card.star.addEventListener("keydown", (e) => e.stopPropagation());
+  // the <3 is its own button: it never opens the wallpaper's page
+  card.fav.addEventListener("click", (e) => (e.stopPropagation(), favourite(card)));
+  card.fav.addEventListener("keydown", (e) => e.stopPropagation());
   const open = () => (location.hash = `#wallpaper/${w.id}`);
   el.addEventListener("click", open);
   el.addEventListener("keydown", (e) => e.target === el && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()));

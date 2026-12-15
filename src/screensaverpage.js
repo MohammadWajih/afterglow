@@ -105,7 +105,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
 
     $("#ss-pick").hidden = p.show === "same";
     $("#ss-turns").hidden = p.show !== "turns";
-    $("#ss-pick-hint").innerHTML = p.show === "turns" ? `Tick the ones to take turns. It starts with your favourites (<span class="ss-fav">♥</span>).` : `Pick the wallpaper for the screensaver. <span class="ss-fav">♥</span> = a favourite.`;
+    $("#ss-pick-hint").innerHTML = p.show === "turns" ? `Tick the ones to take turns. It starts with your favourites (<span class="ss-fav">&lt;3</span>).` : `Pick the wallpaper for the screensaver. <span class="ss-fav">&lt;3</span> = a favourite.`;
     if (!$("#ss-pick").hidden) cards();
 
     $("#ss-windows").hidden = st.system !== "windows";
@@ -130,7 +130,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     const first = !box.children.length;
     cardsFor = key;
     if (first) {
-      box.innerHTML = WALLPAPERS.map((w) => `<button type="button" class="ss-card" data-wall="${w.id}"><span class="ss-card-pic"><img alt="" /></span><span class="ss-card-name"><span class="ss-tick"></span><span>${esc(w.name.toLowerCase())}</span><span class="ss-fav">${favs.includes(w.id) ? "♥" : ""}</span></span></button>`).join("");
+      box.innerHTML = WALLPAPERS.map((w) => `<button type="button" class="ss-card" data-wall="${w.id}"><span class="ss-card-pic"><img alt="" /></span><span class="ss-card-name"><span class="ss-tick"></span><span>${esc(w.name.toLowerCase())}</span><span class="ss-fav">${favs.includes(w.id) ? "&lt;3" : ""}</span></span></button>`).join("");
       for (const card of $$(".ss-card", box)) {
         card.addEventListener("click", () => pickCard(card.dataset.wall));
         if (!pics) continue;

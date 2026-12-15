@@ -1,17 +1,24 @@
 ### What's new
 
-- **Under the surface**, a new wallpaper: you look up at the sea from below. Light comes through the moving surface, bends at its edge, and falls in shafts that sway with the waves. A thin strip of deep water sits at the bottom. Palettes are times of day: noon, morning, dusk, night (moonlight) and AfterGlow green, and the sun moves with each. A message spreads rings across the surface in the app's colour. Each waiting app is a band of water whose wave crests glow in its colour; rest the cursor on it to mark it seen.
-- **Dashboard**, a new wallpaper: this computer's own numbers as a control panel. It shows gauges for CPU, memory, graphics and video memory, plus temperatures, network and disk, a honeycomb of cores, and charts of the last minutes. An alert panel lists waiting apps and recent messages; rest the cursor on a row to mark it seen. Everything is read on this computer and never leaves it. On a Mac it shows less for now: processor, memory, disk and uptime.
-- **Hover corners hold steady:** on a Mac, the waiting list in a corner no longer flickers on and off while the cursor rests there. An empty list ("nothing waiting") is as easy to stay on as one with entries.
+- **Screensavers.** Step away and your wallpaper fills every monitor, with a big clock in the middle and your waiting apps still lit, so you can see from across the room whether something needs you. A key, a click or a move brings the desktop back. Switch it on in Settings → screensaver (it's off until you do).
+  - **Start after** 1 to 60 minutes without the keyboard or mouse, or start it now from the tray, a shortcut (Settings → general → shortcuts) or a hover corner.
+  - **Lock when it ends**, like your system's own screensaver (on by default).
+  - **What it shows:** the same wallpaper as the desktop, one you pick for it, or several taking turns (it starts with your favourites). Dimmer if you like, and on the main monitor only with the others black.
+  - **The clock** big and centred or in a corner, in six clock styles, three sizes and the colour you like, with or without the date.
+  - **Waiting apps** as lights in the wallpaper, a list readable from the sofa, both, or nothing. New messages can pulse while it runs, or wait until you're back.
+  - **After a while** it can keep going, go black, or let the screen sleep; on battery it can slow down or go black. The picture shifts a few pixels now and then so nothing burns in.
+  - **It holds off** while a video or call keeps the screen on, while an app is fullscreen (games, presentations) and while the microphone or camera is in use (on a Mac, the microphone).
+  - **On Windows**, AfterGlow shows up in Windows' own screensaver settings while this is on, and turning it off puts back the screensaver you had. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
+  - **On a Mac**, AfterGlow is the screensaver: it keeps its own time and locks the Mac when it ends. If Apple's screensaver is set to start sooner, Settings tells you, and AfterGlow steps aside when Apple's starts.
 
-### If 0.2 doesn't suit your PC
+### If this version doesn't suit your PC
 
 0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
 
-1. Quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.7. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+1. If you use the screensaver, switch it off first in Settings → screensaver (0.1.25 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
+2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.3.0. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.1.25 will offer 0.2.7 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.1.25 will offer 0.3.0 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

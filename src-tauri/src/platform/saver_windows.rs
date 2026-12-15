@@ -10,6 +10,8 @@
 //   screen_off()             the screens off now (its "let the screen sleep")
 //   system_saver_running()   Windows' own desktop is in front (the lock screen,
 //                            a UAC prompt, its own screensaver): ours keeps out
+//   session_locked()         the PC is locked: ours ends
+//   end_and_start_again()    give the screen back when the drawing hangs
 //   system_saver_minutes()   when Apple's screensaver starts (macOS only: None)
 //
 // and Windows' own screensaver setting, which AfterGlow no longer takes (see
@@ -140,11 +142,16 @@ pub fn screen_off() {
     }
 }
 
-/// Windows has a desktop of its own in front: the lock screen, a password or
-/// UAC prompt, or a screensaver of its own. AfterGlow's screensaver doesn't
+/// The PC is locked, or Windows has a desktop of its own in front: a password
+/// or UAC prompt, or a screensaver of its own. (Both are asked: Windows 11's
+/// lock screen is on the ordinary desktop until it asks for the password.) AfterGlow's screensaver doesn't
 /// start then, and steps aside if it's running: its windows are on the user's
 /// desktop and could neither be seen nor hear input from there.
 pub fn system_saver_running() -> bool {
+    session_locked() || system_desktop()
+}
+
+fn system_desktop() -> bool {
     use windows::Win32::Foundation::HANDLE;
     use windows::Win32::System::StationsAndDesktops::{CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, UOI_NAME};
     unsafe {
@@ -156,6 +163,42 @@ pub fn system_saver_running() -> bool {
         let _ = CloseDesktop(desk);
         let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
         ok && !String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("default")
+    }
+}
+
+/// Is the PC locked (or another user's session in front)? Unlike
+/// system_saver_running, an admin prompt doesn't count.
+pub fn session_locked() -> bool {
+    use windows::Win32::System::RemoteDesktop::{WTSFreeMemory, WTSQuerySessionInformationW, WTSSessionInfoEx, WTSINFOEXW, WTS_CURRENT_SESSION};
+    // WTS_SESSIONSTATE_LOCK (Windows 10 and 11; Windows 7 had the two the wrong way round)
+    const LOCKED: i32 = 0;
+    let mut out = PWSTR::null();
+    let mut size = 0u32;
+    unsafe {
+        if WTSQuerySessionInformationW(None, WTS_CURRENT_SESSION, WTSSessionInfoEx, &mut out, &mut size).is_err() || out.is_null() {
+            return false;
+        }
+        let locked = size as usize >= std::mem::size_of::<WTSINFOEXW>() && {
+            let info = &*(out.0 as *const WTSINFOEXW);
+            info.Level == 1 && info.Data.WTSInfoExLevel1.SessionFlags == LOCKED
+        };
+        WTSFreeMemory(out.0.cast());
+        locked
+    }
+}
+
+/// End this process at once, hanging threads and all, and start AfterGlow
+/// again a few seconds later (the new one would hand over to this one if it
+/// started sooner)
+pub fn end_and_start_again() {
+    use std::os::windows::process::CommandExt;
+    use windows::Win32::System::Threading::{GetCurrentProcess, TerminateProcess};
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = std::process::Command::new("cmd").raw_arg(format!("/c ping -n 4 127.0.0.1 >nul & start \"\" \"{}\"", exe.display())).creation_flags(CREATE_NO_WINDOW).spawn();
+    }
+    unsafe {
+        let _ = TerminateProcess(GetCurrentProcess(), 1);
     }
 }
 
@@ -268,7 +311,8 @@ mod tests {
     #[test]
     #[ignore]
     fn live_system_desktop() {
-        println!("Windows' own desktop in front: {}", system_saver_running());
+        println!("locked: {}", session_locked());
+        println!("Windows' own desktop in front: {}", system_desktop());
     }
 
     #[test]

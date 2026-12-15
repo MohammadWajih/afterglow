@@ -14,7 +14,9 @@
 //                            call, keep awake): IOPMCopyAssertionsStatus
 //   hold_screen(on)          keep the screen on while the screensaver runs
 //   screen_off()             the screens to sleep now
-//   system_saver_running()   Apple's own screensaver is up (then ours steps aside)
+//   system_saver_running()   Apple's own screensaver or the lock screen is up
+//                            (then ours steps aside)
+//   session_locked()         the Mac is locked
 //   system_saver_minutes()   when Apple's starts (0 / None: never)
 
 use std::ffi::{c_char, c_void, CString};
@@ -29,6 +31,12 @@ unsafe extern "C" {
     fn CFDictionaryGetValue(dict: CFDictionaryRef, key: *const c_void) -> *const c_void;
     fn CFNumberGetValue(number: *const c_void, the_type: isize, value_ptr: *mut c_void) -> bool;
     fn CFRelease(cf: CFTypeRef);
+    fn CFBooleanGetValue(b: *const c_void) -> bool;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGSessionCopyCurrentDictionary() -> CFDictionaryRef;
 }
 
 #[link(name = "IOKit", kind = "framework")]
@@ -150,8 +158,30 @@ pub fn screen_off() {
     let _ = std::process::Command::new("/usr/bin/pmset").arg("displaysleepnow").status();
 }
 
+/// The Mac is locked (its lock screen is in front)
+pub fn session_locked() -> bool {
+    unsafe {
+        let session = CGSessionCopyCurrentDictionary();
+        if session.is_null() {
+            return false; // no window server session: nobody's desktop
+        }
+        let key = CfStr::new("CGSSessionScreenIsLocked");
+        let v = CFDictionaryGetValue(session, key.0);
+        // a CFBoolean, there only while it's locked
+        let locked = !v.is_null() && CFBooleanGetValue(v);
+        CFRelease(session);
+        locked
+    }
+}
+
+/// End at once and start again. (Not needed on a Mac so far: wall_macos.rs
+/// has no watchdog, its windows let every event through.)
+pub fn end_and_start_again() {
+    std::process::exit(1);
+}
+
 pub fn system_saver_running() -> bool {
-    super::running_apps().iter().any(|a| a.id == "com.apple.ScreenSaver.Engine" || a.name == "ScreenSaverEngine")
+    session_locked() || super::running_apps().iter().any(|a| a.id == "com.apple.ScreenSaver.Engine" || a.name == "ScreenSaverEngine")
 }
 
 /// Minutes before Apple's screensaver starts (None: never)
@@ -180,6 +210,7 @@ mod tests {
     fn live_saver() {
         println!("mic in use: {}", mic_or_camera_in_use());
         println!("screen held on: {}", screen_held_on());
+        println!("locked: {}", session_locked());
         println!("Apple's screensaver after: {:?} min", system_saver_minutes());
     }
 }

@@ -503,6 +503,10 @@ fn resting(oled: bool, idle: f64, after: f64) -> bool {
 
 /// OLED care has the screen resting right now
 pub fn resting_now(app: &AppHandle) -> bool {
+    // the screensaver is up: no edge light or desk pet over it either
+    if crate::screensaver::running() {
+        return true;
+    }
     let (oled, minutes) = {
         let host = app.state::<Host>();
         let s = host.settings.lock().unwrap();

@@ -534,6 +534,11 @@ pub struct Walls {
     windows: Vec<Window>,
 }
 
+/// wall.rs's watchdog (the screensaver's windows staying up although input
+/// ended it) has no twin here: the windows let every event through, so the Mac
+/// stays usable under them.
+pub fn on_stuck(_f: fn()) {}
+
 impl Walls {
     /// Make the windows (on the main thread) and start the walls' thread,
     /// which starts drawing. `calls`: what the walls ask of the app. Returns
@@ -645,8 +650,12 @@ impl Walls {
 
     /// Close the windows: the thread ends and closes them. Off the main
     /// thread this waits for that; on it, it doesn't (see the top of this file).
-    pub fn close(self) {
+    /// How it ended (as far as it has).
+    pub fn close(self) -> Status {
+        let status = self.status.clone();
         drop(self); // see Drop
+        let status = status.lock().unwrap_or_else(|p| p.into_inner());
+        status.clone()
     }
 
     /// Still drawing? (false once the thread has ended)

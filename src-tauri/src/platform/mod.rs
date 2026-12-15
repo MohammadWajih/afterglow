@@ -146,6 +146,10 @@ mod other {
     pub fn system_saver_running() -> bool {
         false
     }
+    pub fn session_locked() -> bool {
+        false
+    }
+    pub fn end_and_start_again() {}
     pub fn system_saver_minutes() -> Option<u32> {
         None
     }

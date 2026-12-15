@@ -387,6 +387,15 @@ impl Overlay {
                     s.blank = b.iter().map(|x| x.as_bool().unwrap_or(false)).collect();
                 }
                 if let Some(on) = v.get("on").and_then(|o| o.as_bool()) {
+                    // new windows over a screen that's black already (put up again
+                    // for other monitors) start black: no flash of the picture
+                    if on && !self.covering {
+                        for (i, sp) in self.spots.iter_mut().enumerate() {
+                            if (s.oled && s.rest) || s.blank.get(i).copied().unwrap_or(false) {
+                                sp.dark = 1.0;
+                            }
+                        }
+                    }
                     (self.show_all, self.covering) = (on, on);
                     self.look_at = now;
                     self.spots.iter_mut().for_each(|sp| sp.corner.configure());
@@ -764,6 +773,31 @@ mod tests {
         o.on_icon = true;
         rest(&mut o, 19.0, 4.0, corner);
         assert_eq!(heard.lock().unwrap().len(), 1);
+    }
+
+    /// The screensaver put up again while it's black (a monitor came or went)
+    /// is black from its first frame; one that goes black later fades to it.
+    #[test]
+    fn the_screensaver_starts_black_where_the_screen_already_was() {
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let new = || Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 2, Box::new(|| json!({})), Box::new(|_| Ok(String::new())), Box::new(|| {}));
+        let cover = |blank: [bool; 2]| json!({ "on": true, "dim": 0.0, "blank": blank });
+        let mut o = new();
+        o.event("oled", &json!({ "on": true, "rest": true }), 0.0);
+        o.event("cover", &cover([true, true]), 0.0);
+        o.frame(None, 0, view, None, false, true, 0.1);
+        assert_eq!(o.spots[0].dark, 1.0);
+        // the main monitor only: the other one is black from the start
+        let mut o = new();
+        o.event("oled", &json!({ "on": true, "rest": false }), 0.0);
+        o.event("cover", &cover([false, true]), 0.0);
+        assert_eq!((o.spots[0].dark, o.spots[1].dark), (0.0, 1.0));
+        // going black while it runs fades
+        o.frame(None, 0, view, None, false, false, 0.1);
+        o.event("oled", &json!({ "on": true, "rest": true }), 0.2);
+        o.event("cover", &cover([true, true]), 0.2);
+        o.frame(None, 0, view, None, false, false, 0.3);
+        assert!(o.spots[0].dark > 0.0 && o.spots[0].dark < 0.5);
     }
 
     /// The waiting list stays up while the cursor rests in its corner, even

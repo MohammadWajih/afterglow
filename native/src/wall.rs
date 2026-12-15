@@ -28,16 +28,17 @@ pub use crate::overlay::Calls;
 use crate::scenes::{self, Look, Opts, Painter, Scene, Target};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, ReleaseDC, ScreenToClient, SetDIBitsToDevice};
+use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, DIB_RGB_COLORS, FillRect, GetDC, GetStockObject, HBRUSH, HDC, ReleaseDC, ScreenToClient, SetDIBitsToDevice};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -189,6 +190,8 @@ fn refresh_hz() -> f64 {
 ///   layer          the desktop's wallpaper layer (WorkerW) isn't there
 ///   window         a wallpaper window can't be made
 ///   surface        a window can't be drawn into
+///   hooks          the screensaver's keyboard and mouse hooks hear nothing
+///   hang           drawing hangs 3 s in, for two minutes
 ///   panic-start    a wallpaper panics while it's being made
 ///   panic          a wallpaper panics 3 s into drawing
 ///   lost           the graphics device is lost 3 s into drawing (twice in a
@@ -267,12 +270,13 @@ impl Walls {
         let _ = self.tx.send(msg); // the thread is gone: nothing to tell
     }
 
-    /// Close the windows and wait for the thread to end
-    pub fn close(mut self) {
+    /// Close the windows and wait for the thread to end; how it ended
+    pub fn close(mut self) -> Status {
         self.send(Msg::Quit);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        self.status()
     }
 
     /// Still drawing? (false once an ordinary window was closed)
@@ -318,8 +322,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             PostQuitMessage(0);
             return LRESULT(0);
         }
+        // the screensaver's windows are black until their first frame
+        if msg == WM_ERASEBKGND && covering() && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+            let mut all = Default::default();
+            let _ = GetClientRect(hwnd, &mut all);
+            FillRect(HDC(wp.0 as *mut _), &all, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+            return LRESULT(1);
+        }
         // the screensaver hides the cursor over its windows
-        if msg == WM_SETCURSOR && COVERING.load(Ordering::Relaxed) {
+        if msg == WM_SETCURSOR && covering() {
             SetCursor(None);
             return LRESULT(1);
         }
@@ -329,8 +340,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
 
 // ---- cover mode's input (cover.rs) ----
 
-/// The screensaver is up: its windows hide the cursor, the hooks watch input
-static COVERING: AtomicBool = AtomicBool::new(false);
+/// How many screensavers are up: none, one, or for a moment two (a new set of
+/// windows goes up for other monitors before the old one comes down; input
+/// then counts for both). While one is, its windows hide the cursor and the
+/// hooks watch input.
+static COVERS: AtomicUsize = AtomicUsize::new(0);
+
+fn covering() -> bool {
+    COVERS.load(Ordering::Relaxed) > 0
+}
 /// Input has ended it
 static WOKEN: AtomicBool = AtomicBool::new(false);
 /// A mouse move far enough ends it too
@@ -342,48 +360,101 @@ fn since_opened() -> f64 {
     OPENED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0.0, |o| o.0.elapsed().as_secs_f64())
 }
 
+/// What the app does when input has ended the screensaver but its windows are
+/// still up `cover::STUCK` seconds later (the drawing hangs): whatever it
+/// takes to give the screen back
+static ON_STUCK: Mutex<Option<fn()>> = Mutex::new(None);
+
+pub fn on_stuck(f: fn()) {
+    *ON_STUCK.lock().unwrap_or_else(|p| p.into_inner()) = Some(f);
+}
+
 /// Low-level keyboard and mouse hooks while the screensaver is up: a key or
 /// a click (or a far enough move) ends it, and keys and clicks don't reach
-/// the app underneath (the way Windows' own screensavers take them). The
-/// hooks are called on the walls' thread, which reads its messages every frame.
+/// the app underneath (the way Windows' own screensavers take them).
+///
+/// They have a thread of their own, which does nothing else: Windows waits for
+/// the hooks on every key and move, for the whole PC, and silently drops a
+/// hook that keeps it waiting (a slow frame, the graphics device being made).
+/// That thread also looks at `cover::Tries`, for when the hooks hear nothing.
 struct Input {
-    hooks: Vec<HHOOK>,
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// The input thread's work, until told to stop
+fn watch_input(stop: &AtomicBool, move_wakes: bool) {
+    let mut hooks = Vec::new();
+    unsafe {
+        let module = GetModuleHandleW(None).ok().map(Into::into);
+        // AFTERGLOW_FAIL=hooks: as if Windows had dropped them
+        if !forced("hooks") {
+            hooks.extend(SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), module, 0).ok());
+            hooks.extend(SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), module, 0).ok());
+        }
+        let mut tries = cover::Tries::default();
+        let mut woken: Option<Instant> = None;
+        let mut msg = MSG::default();
+        while !stop.load(Ordering::Relaxed) {
+            // the hooks are called while this waits and looks
+            MsgWaitForMultipleObjects(None, false, 100, QS_ALLINPUT);
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&msg);
+            }
+            let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+            let mut at = POINT::default();
+            if GetLastInputInfo(&mut last).as_bool() && GetCursorPos(&mut at).is_ok() && tries.look(last.dwTime, (at.x, at.y), since_opened(), move_wakes) {
+                WOKEN.store(true, Ordering::Relaxed);
+            }
+            if WOKEN.load(Ordering::Relaxed) {
+                let since = *woken.get_or_insert_with(Instant::now);
+                if since.elapsed().as_secs_f64() > cover::STUCK {
+                    woken = Some(Instant::now());
+                    let f = *ON_STUCK.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(f) = f {
+                        f();
+                    }
+                }
+            }
+        }
+        for h in hooks {
+            let _ = UnhookWindowsHookEx(h);
+        }
+    }
 }
 
 impl Input {
-    fn watch(hinstance: windows::Win32::Foundation::HINSTANCE, c: Cover) -> Input {
+    fn watch(c: Cover) -> Input {
         MOVE_WAKES.store(c.move_wakes, Ordering::Relaxed);
-        WOKEN.store(false, Ordering::Relaxed);
-        *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), None));
-        COVERING.store(true, Ordering::Relaxed);
-        let mut hooks = Vec::new();
-        unsafe {
-            if let Ok(h) = SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), Some(hinstance), 0) {
-                hooks.push(h);
-            }
-            if let Ok(h) = SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), Some(hinstance), 0) {
-                hooks.push(h);
-            }
+        // a second set carries on with the first one's time and input
+        if !covering() {
+            WOKEN.store(false, Ordering::Relaxed);
+            *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), None));
         }
-        Input { hooks }
+        COVERS.fetch_add(1, Ordering::Relaxed);
+        let stop = Arc::new(AtomicBool::new(false));
+        let told = stop.clone();
+        let thread = std::thread::Builder::new().name("afterglow screensaver input".into()).spawn(move || watch_input(&told, c.move_wakes)).ok();
+        Input { stop, thread }
     }
 }
 
 impl Drop for Input {
     fn drop(&mut self) {
-        COVERING.store(false, Ordering::Relaxed);
-        for &h in &self.hooks {
-            unsafe {
-                let _ = UnhookWindowsHookEx(h);
-            }
+        let last = COVERS.fetch_sub(1, Ordering::Relaxed) == 1;
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
         }
-        *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        if last {
+            *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        }
     }
 }
 
 unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if code >= 0 && COVERING.load(Ordering::Relaxed) && matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+        if code >= 0 && covering() && matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
             if cover::counts(since_opened()) {
                 WOKEN.store(true, Ordering::Relaxed);
             }
@@ -395,7 +466,7 @@ unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT
 
 unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
-        if code >= 0 && COVERING.load(Ordering::Relaxed) {
+        if code >= 0 && covering() {
             let counts = cover::counts(since_opened());
             match wp.0 as u32 {
                 WM_MOUSEMOVE => {
@@ -559,6 +630,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         // the layer's own coordinates start at the virtual screen's top-left
         let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
 
+        // cover mode: input is watched (and keys and clicks kept from the apps
+        // underneath) from before the windows show until the walls end
+        let _input = options.cover.map(Input::watch);
+
         // windows made so far: destroyed again if a later step fails
         let mut hwnds: Vec<HWND> = Vec::new();
         let destroy = |hwnds: &[HWND]| {
@@ -598,15 +673,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
             hwnds.push(hwnd);
         }
-        // cover mode: input is watched (and keys and clicks kept from the apps
-        // underneath) until the walls end; the first window takes the focus if
-        // Windows lets it
-        let _input = options.cover.map(|c| {
-            if let Some(&first) = hwnds.first() {
-                let _ = SetForegroundWindow(first);
-            }
-            Input::watch(hinstance.into(), c)
-        });
+        // the screensaver's first window takes the focus if Windows lets it
+        if let (Some(_), Some(&first)) = (options.cover, hwnds.first()) {
+            let _ = SetForegroundWindow(first);
+        }
 
         // Which renderer: Settings → performance → Rendering comes in the
         // wallpaper's options as render=cpu|gpu (none: automatic)
@@ -783,6 +853,9 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
             let began = Instant::now();
             let now = start.elapsed().as_secs_f64();
+            if now > 3.0 && forced("hang") {
+                std::thread::sleep(Duration::from_secs(120));
+            }
             if now > 3.0 && forced("panic") {
                 panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
             }
@@ -873,6 +946,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         drop(monitors);
         for hwnd in hwnds {
             let _ = DestroyWindow(hwnd);
+        }
+        // told to quit in the same moment as input came: that still counts
+        if options.cover.is_some() && WOKEN.load(Ordering::Relaxed) {
+            return Err(cover::WOKEN.into());
         }
     }
     Ok(())

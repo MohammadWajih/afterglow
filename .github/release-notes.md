@@ -10,7 +10,7 @@
   - **It holds off** while a video or call keeps the screen on, while an app is fullscreen (games, presentations) and while the microphone or camera is in use (on a Mac, the microphone).
   - **On Windows**, AfterGlow shows up in Windows' own screensaver settings while this is on, and turning it off puts back the screensaver you had. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
   - **On a Mac**, AfterGlow is the screensaver: it keeps its own time and locks the Mac when it ends. If Apple's screensaver is set to start sooner, Settings tells you, and AfterGlow steps aside when Apple's starts.
-- **Favourites are a `<3` now**, on the wallpaper cards and in the tray menu, instead of a star.
+- **Favourites are a `<3` now** on the wallpaper cards, instead of a star. In the tray menu they're just their names.
 
 ### If this version doesn't suit your PC
 

@@ -1,7 +1,7 @@
 // The tray (Windows) / menu bar (macOS) icon and its menu:
 //   0.1.2 is ready: restart to update   (only while an update waits, updates.rs)
-//   <3 favourites      the favourite wallpapers (Settings → wallpaper), one
-//                      click each; not there when nothing is starred
+//   favourites         the favourite wallpapers by name (Settings → wallpaper),
+//                      one click each, a line under them; not there when none
 //   Wallpaper ▸        every wallpaper (one ticked), and Rotate wallpapers
 //   Try a signal ▸     the simulator (development builds only)
 //   Pause ▸            pause now (stop every wallpaper, no CPU, until unticked),
@@ -344,7 +344,7 @@ pub fn set_colour(app: &AppHandle, colour: Option<[u8; 3]>) {
     });
 }
 
-/// The starred wallpapers as lines of the menu, the showing one ticked. The
+/// The favourite wallpapers as lines of the menu (just their names), the showing one ticked. The
 /// lines are only made again when the list itself changed.
 fn show_favourites(app: &AppHandle, f: &mut Favourites, s: &Settings) -> tauri::Result<()> {
     let want: Vec<(&str, &str)> = s.favourites.iter().filter_map(|id| WALLPAPERS.iter().find(|(w, _)| w == id).copied()).collect();
@@ -358,7 +358,7 @@ fn show_favourites(app: &AppHandle, f: &mut Favourites, s: &Settings) -> tauri::
         // where Wallpaper ▸ is now (an update's line may sit above it)
         let at = f.menu.items()?.iter().position(|item| item.id() == f.before.id()).unwrap_or(0);
         for (i, (id, name)) in want.iter().enumerate() {
-            let line = CheckMenuItem::with_id(app, format!("fav:{id}"), format!("<3 {name}"), true, false, None::<&str>)?;
+            let line = CheckMenuItem::with_id(app, format!("fav:{id}"), *name, true, false, None::<&str>)?;
             f.menu.insert(&line, at + i)?;
             f.lines.push((id.to_string(), line));
         }

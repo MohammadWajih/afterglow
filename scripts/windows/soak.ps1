@@ -62,7 +62,7 @@ param(
 $ErrorActionPreference = "Stop"
 $Wallpapers = @($Wallpapers -split "," | Where-Object { $_ })
 if (-not $Wallpapers.Count) {
-    $Wallpapers = @("jellyfish", "big-jellyfish", "blackcat", "clock", "shimmer", "pond", "silk", "drape", "marble", "satin", "planet", "worldmap", "ink", "currents", "magnet", "paws", "sakura",
+    $Wallpapers = @("jellyfish", "big-jellyfish", "blackcat", "clock", "shimmer", "pond", "undersea", "silk", "drape", "marble", "satin", "planet", "worldmap", "ink", "currents", "magnet", "paws", "sakura",
         "constellation", "silicon", "silicon-processor", "silicon-dark", "circuit", "attractor", "impossible", "radar", "dashboard", "cloudsea", "startrails", "blackhole")
 }
 $total = if ($Hours -gt 0) { $Hours * 3600 } elseif ($Minutes -gt 0) { $Minutes * 60 } else { 3600 }

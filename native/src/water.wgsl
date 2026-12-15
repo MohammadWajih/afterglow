@@ -8,6 +8,8 @@ fn fs_screen(@builtin(position) pos: vec4f) -> @location(0) vec4f {
 }
 
 // ---- the water both shimmer and pond look at (the arrays LAM KK DX DY ST PX PY come from glow.rs) ----
+// how strong a point's cross of light is, beside its round glow (glow.wgsl bloomAt)
+const FLARE = 0.55;
 const NW = 12;
 const NSWELL = 5;
 const FOV = 0.808;

@@ -102,6 +102,18 @@ export const SHIMMER = {
   green: { water: [0.04, 0.28, 0.17], glint: [0.49, 1.0, 0.75] },
 };
 
+// Under the surface: the sky seen through the water, the sun, the haze of the
+// far water, the deep, the dark below, the light shafts; times of day (natural
+// = noon), each with the sun's elevation and azimuth (radians, right of ahead);
+// at night the moon is a dimmer sun (dim scales sky, sun and shafts)
+export const UNDERSEA = {
+  natural: { sky: [0.55, 0.9, 1.0], sun: [0.95, 1.0, 1.0], haze: [0.0, 0.1, 0.2], deep: [0.0, 0.045, 0.11], dark: [0.0, 0.008, 0.024], ray: [0.45, 0.85, 1.0], sunE: 0.62, sunA: 0.05 },
+  morning: { sky: [1.0, 0.86, 0.7], sun: [1.0, 0.94, 0.8], haze: [0.02, 0.07, 0.14], deep: [0.0, 0.03, 0.07], dark: [0.0, 0.006, 0.016], ray: [1.0, 0.82, 0.62], sunE: 0.3, sunA: -0.3 },
+  dusk: { sky: [1.0, 0.82, 0.72], sun: [1.0, 0.95, 0.85], haze: [0.12, 0.07, 0.2], deep: [0.04, 0.02, 0.09], dark: [0.008, 0.003, 0.02], ray: [1.0, 0.75, 0.6], sunE: 0.26, sunA: 0.32 },
+  night: { sky: [0.42, 0.55, 0.85], sun: [0.8, 0.85, 0.95], haze: [0.0, 0.012, 0.05], deep: [0.0, 0.006, 0.03], dark: [0.0, 0.002, 0.01], ray: [0.3, 0.4, 0.7], sunE: 0.42, sunA: 0.18, dim: 0.55 },
+  green: { sky: [0.65, 1.0, 0.82], sun: [0.92, 1.0, 0.95], haze: [0.01, 0.17, 0.1], deep: [0.0, 0.06, 0.03], dark: [0.0, 0.008, 0.004], ray: [0.45, 1.0, 0.7], sunE: 0.42, sunA: 0.18 },
+};
+
 // Marble and satin (after the owner's hand-made wallpapers): the light's colour,
 // its brightest, and the dark tint in the pools and hollows. natural = the
 // owner's wine on black with a teal shadow; emerald = deep green with a jade

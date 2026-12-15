@@ -42,7 +42,7 @@ fn bloomAt(s: f32, far: f32, r: vec2f) -> f32 {
   let round = exp(-dot(r, r) / (size * size));
   let flare = exp(-abs(r.y) / 1.1) * exp(-abs(r.x) / (size * 1.6)) + exp(-abs(r.x) / 1.1) * exp(-abs(r.y) / (size * 1.1));
   let fade = (1.0 - smoothstep(0.55, 1.0, abs(r.x) / (3.5 * u.cell.x))) * (1.0 - smoothstep(0.55, 1.0, abs(r.y) / (2.5 * u.cell.y)));
-  return (round + 0.55 * flare) * fade;
+  return (round + FLARE * flare) * fade;
 }
 
 // The wash, the bloom of the points round this pixel, and the cell's character

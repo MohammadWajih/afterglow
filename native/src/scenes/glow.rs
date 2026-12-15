@@ -11,6 +11,8 @@ use std::collections::HashMap;
 use std::f64::consts::TAU;
 
 mod cpu;
+mod undersea;
+pub use undersea::{undersea, undersea_cpu};
 
 // ---- the water (shimmer.js) ----
 const NW: usize = 12;

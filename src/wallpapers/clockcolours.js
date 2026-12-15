@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -58,6 +58,12 @@ const WALLS = {
     // the sky's light into the water's colour, as shimmer
     const p = SHIMMER[tint] ?? SHIMMER.natural;
     return [pale(bytes(p.glint), 0.4), readable(bytes(p.water))];
+  },
+  undersea: (tint) => {
+    // the sky through the surface into the shafts' colour
+    // (night's dimmer moonlight is left out: the clock must still read)
+    const p = UNDERSEA[tint] ?? UNDERSEA.natural;
+    return [pale(bytes(p.sky), 0.4), readable(bytes(p.ray))];
   },
   sakura: (tint) => {
     const p = SAKURA[tint] ?? SAKURA.natural;

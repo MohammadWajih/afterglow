@@ -14,6 +14,7 @@
 //!     rows whose highest possible crest is below the cell are skipped
 //!     (they would be skipped anyway, after working out their profile).
 
+use super::undersea as us;
 use super::{CAMH, FOV, LAM, NSWELL, NW, ST, TH};
 use crate::cpu::inkwash::{Glyphs, Ink, ONE, WashCells, blur4};
 use crate::cpu::{Frame, in_bands};
@@ -27,6 +28,7 @@ pub enum Kind {
     Shimmer,
     Pond,
     CloudSea,
+    Undersea,
 }
 
 /// The waves' tables (glow.rs `wave_tables`, as the shader gets them: six decimals)
@@ -103,6 +105,8 @@ pub struct GlowCpu {
     glyphs: Glyphs,
     cells: Vec<Cell>,
     inks: Vec<Ink>,
+    /// under the surface: its light shafts, one in every 2 x 2 cells
+    shafts: Vec<f32>,
 }
 
 const POINT: f32 = 2.4;
@@ -113,7 +117,7 @@ impl GlowCpu {
         let n = dims.cols as usize * dims.rows as usize;
         // the rows' distances, worked out as the shader does: R0 * (RN / R0)^(j / (NROWS - 1))
         let rows = sea.map_or(Vec::new(), |s| (0..s.n).map(|j| s.r0 * (s.rn / s.r0).powf(j as f32 / (s.n - 1) as f32)).collect());
-        GlowCpu { glyphs: Glyphs::new(atlas, *INK, dims.cw, dims.ch, dims.dpr), dims, kind, waves, rows, sea, cells: vec![[[0.0; 4]; 3]; n], inks: vec![Ink::default(); n] }
+        GlowCpu { glyphs: Glyphs::new(atlas, *INK, dims.cw, dims.ch, dims.dpr), dims, kind, waves, rows, sea, cells: vec![[[0.0; 4]; 3]; n], inks: vec![Ink::default(); n], shafts: Vec::new() }
     }
 
     /// One frame, from the numbers glow.rs worked out for the shaders
@@ -132,9 +136,13 @@ impl GlowCpu {
                     Kind::Shimmer => shimmer(&u, c, r),
                     Kind::Pond => pond(&u, c, r),
                     Kind::CloudSea => cloud_sea(&u, c, r),
+                    Kind::Undersea => undersea(&u, c, r),
                 };
             }
         });
+        if kind == Kind::Undersea {
+            undersea_mix(&u, &mut self.cells, &mut self.shafts, cols, rows);
+        }
 
         // the wash behind (softened for the cloud sea), and each cell's character light
         let wash: Vec<[f32; 4]> = self.cells.iter().map(|c| c[1]).collect();
@@ -152,6 +160,8 @@ impl GlowCpu {
 
         // the points' blooms, by the row of cells they sit in
         let (cwd, w) = ((d.cw * d.dpr).round() as usize, frame.w);
+        // a point's cross of light, beside its round glow (glow.wgsl FLARE)
+        let flare = if kind == Kind::Undersea { us::FLARE } else { 0.55 };
         let mut blooms: Vec<Vec<Bloom>> = (0..rows).map(|_| Vec::new()).collect();
         let mut across: Vec<[f32; 3]> = Vec::new();
         for (i, [l0, _, l2]) in self.cells.iter().enumerate() {
@@ -188,8 +198,8 @@ impl GlowCpu {
                     }
                     // round = A(x) D(y); the cross = B(x) E(y) + C(x) F(y)
                     let dd = fade * (-ry * ry / (b.size * b.size)).exp();
-                    let e = 0.55 * fade * (-ry.abs() / 1.1).exp();
-                    let f = 0.55 * fade * (-ry.abs() / (b.size * 1.1)).exp();
+                    let e = flare * fade * (-ry.abs() / 1.1).exp();
+                    let f = flare * fade * (-ry.abs() / (b.size * 1.1)).exp();
                     let k = b.rgb.map(|v| v * ONE);
                     // Away from the bloom's middle row only its upright arm (C(x) F(y), C = e^-|rx|/1.1)
                     // still adds light that shows: keep to the pixels where it is over 1/512 of a level
@@ -645,4 +655,262 @@ fn cloud_sea(u: &U, c: usize, r: usize) -> Cell {
     let look = u.x[3];
     let wash = o.map(|v| look[0] * (1.0 - (-look[1] * v).exp()).powf(look[2]));
     [[POINT * s, s, far, y], [wash[0], wash[1], wash[2], y], [hue[0], hue[1], hue[2], 0.7 + 0.6 * hash3(ci, ri, 8)]]
+}
+
+// ---- under the surface (undersea.wgsl) ----
+
+/// The eye's ray through a cell's middle (CSS px), looking up at the surface
+fn eye_ray(u: &U, px: [f32; 2]) -> [f32; 3] {
+    let p = [(px[0] - 0.5 * u.res[0]) / u.res[1], -(px[1] - 0.5 * u.res[1]) / u.res[1]];
+    norm3([p[0] * us::UFOV, us::SP + p[1] * us::UFOV * us::CP, us::CP - p[1] * us::UFOV * us::SP])
+}
+fn dot3(a: [f32; 3], b: [f32; 3]) -> f32 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+fn add3(a: [f32; 3], b: [f32; 3], k: f32) -> [f32; 3] {
+    [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k]
+}
+
+/// fs_light: a cell's surface light: [glyph light + point, point, surface light, on the surface], wash, colour
+fn undersea(u: &U, c: usize, r: usize) -> Cell {
+    let (x, wv, t, fl, h) = (u.x, u.waves, u.t, u.flash, u.res[1]);
+    let (ci, ri) = (c as i32, r as i32);
+    let px = [(c as f32 + 0.5) * u.cell[0], (r as f32 + 0.5) * u.cell[1]];
+    let d = eye_ray(u, px);
+    let low_f = smooth(us::LOW0, us::LOW1, px[1] / h);
+    let [sky_c, sun_c, haze, deep, dark, ray_c] = [3, 4, 5, 6, 7, 8].map(|k| rgb(x[k]));
+    let sunv = rgb(x[9]);
+    let (mut g, mut s, mut lum, mut up) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let (mut wash, mut col);
+    if d[1] > 0.004 {
+        up = 1.0;
+        let th = us::DEPTH / d[1];
+        let w = [d[0] * th, d[2] * th];
+        let fog = (-th * us::FOG).exp();
+        let fw = th * u.cell[1] / h * us::UFOV / d[1];
+        // shimmer's water, as it is
+        let ww = [
+            w[0] + 0.7 * (w[1] * 0.31 + t * 0.07).sin() + 0.3 * (w[1] * 0.83 + w[0] * 0.4 + 1.3).sin(),
+            w[1] + 0.7 * (w[0] * 0.27 - t * 0.05).sin() + 0.3 * (w[0] * 0.71 - w[1] * 0.3 + t * 0.04).sin(),
+        ];
+        let wr = [ww[0] + 0.14 * (ww[1] * 2.3 + ww[0] * 0.9 + t * 0.3).sin(), ww[1] + 0.14 * (ww[0] * 2.1 - ww[1] * 1.1 - t * 0.25).sin()];
+        let (mut gr, mut vr, mut hs) = ([0.0f32; 2], 0.0f32, 0.0f32);
+        for k in 0..NW {
+            let fk = k as f32;
+            let mut st = wv.st[k];
+            let mut wi = ww;
+            if k >= NSWELL {
+                st *= 0.85 * (0.55 + 0.45 * ((ww[0] * wv.px[k] + ww[1] * wv.py[k]) * 0.45 + fk * 2.1 + t * 0.05).sin());
+                wi = wr;
+            }
+            let keep = 1.0 - smooth(0.25, 0.6, fw / wv.lam[k]);
+            if keep > 0.0 {
+                let a = (wv.dx[k] * wi[0] + wv.dy[k] * wi[1]) * wv.kk[k] - x[k / 4][k % 4] + fk * 1.7;
+                let v = st * a.cos() * keep;
+                gr[0] += wv.dx[k] * v;
+                gr[1] += wv.dy[k] * v;
+                if k < NSWELL {
+                    hs += st * a.sin() * keep / wv.kk[k];
+                }
+            }
+            vr += st * st * 0.5 * (1.0 - keep * keep);
+        }
+        // message rings: a short train of ripples
+        let (mut rk, mut rc) = (0.0f32, [0.0f32; 3]);
+        for j in 0..3 {
+            let ring = x[11 + j];
+            if ring[3] <= 0.0 {
+                continue;
+            }
+            let e2 = [w[0] - ring[0], w[1] - ring[1]];
+            let dd = (e2[0] * e2[0] + e2[1] * e2[1]).sqrt() + 1e-6;
+            let e = dd - ring[2];
+            let env = (-(e * e) / 0.12).exp() * ring[3];
+            if env < 0.01 {
+                continue;
+            }
+            let v = 0.34 * env * (e * 9.0).cos();
+            gr[0] += v * e2[0] / dd;
+            gr[1] += v * e2[1] / dd;
+            if env > rk {
+                rk = env;
+                rc = rgb(x[14 + j]);
+            }
+        }
+        // refract the eye's ray out through the surface
+        let n = norm3([-gr[0], 1.0, -gr[1]]);
+        let cin = dot3(d, n);
+        let kk = 1.0 - us::ETA * us::ETA * (1.0 - cin * cin);
+        let mut sky = if kk <= 0.0 {
+            // turned back down: a mirror of the dark deep
+            let ry = d[1] - 2.0 * cin * n[1];
+            us::MIR * (0.02 + 0.17 * (ry * 2.4).exp())
+        } else {
+            let ct = kk.sqrt();
+            let q = us::ETA * cin - ct;
+            let tv = add3(d.map(|v| v * us::ETA), n, -q);
+            let r0 = ((us::ETA - 1.0) / (us::ETA + 1.0)).powi(2);
+            let fres = r0 + (1.0 - r0) * (1.0 - ct).powi(5);
+            let to_sun = 1.0 - dot3(tv, sunv);
+            let aureole = 0.95 * (-to_sun / 0.06).exp() + 0.35 * (-to_sun / 0.35).exp();
+            (1.0 - fres) * (0.12 + 0.26 * tv[1].max(0.0).powf(0.8) + aureole) + fres * 0.14
+        };
+        sky += rk * 0.65;
+        let rough = smooth(0.0, 0.02, vr) * 0.6;
+        sky = sky * (1.0 - rough) + 0.14 * rough;
+        sky *= 1.0 - 0.6 * low_f;
+        // the sun's glint, shimmer's way, and the cell's point of glitter
+        let mut hv = add3(d.map(|v| v * us::ETA), sunv, -1.0);
+        if hv[1] < 0.0 {
+            hv = hv.map(|v| -v);
+        }
+        let want = [-hv[0] / hv[1].max(1e-3), -hv[2] / hv[1].max(1e-3)];
+        let dd2 = [gr[0] - want[0], gr[1] - want[1]];
+        let d2 = dot2(dd2, dd2);
+        let (t2, thh) = (us::UTOL2 + vr, us::UTOL2 * 6.0 + vr);
+        let mut glint = 2.4 * (us::UTOL2 / t2) * (-d2 / (2.0 * t2)).exp() + 0.4 * (us::UTOL2 * 6.0 / thh) * (-d2 / (2.0 * thh)).exp();
+        let fa = std::f32::consts::TAU * hash3(ci, ri, 1);
+        let fr = 0.1 + 0.25 * hash3(ci, ri, 3);
+        let fm = 0.06 * (-2.0 * hash3(ci, ri, 2).max(1e-4).ln()).sqrt() * if hash3(ci, ri, 5) > 0.8 { 2.6 } else { 1.0 };
+        let hb = hash3(ci, ri, 4);
+        let fb = 0.45 + 1.55 * hb * hb;
+        let ma = fa + t * fr;
+        let sd = [dd2[0] + fm * ma.cos(), dd2[1] + fm * ma.sin()];
+        let (s0, ts) = (0.0015f32, 0.0015 + vr * 0.5);
+        s = smooth(0.2, 0.9, (s0 / ts) * (-dot2(sd, sd) / (2.0 * ts)).exp()) * fb;
+        glint *= fog * (1.0 + 1.2 * fl);
+        s *= fog * (1.0 + 0.8 * fl) * (1.0 + 2.0 * rk);
+        lum = sky * fog;
+        // waiting apps: the swells' crests passing through the app's band light up in its colour
+        let (mut lamp_g, mut lamp_wash, mut lamp_col, mut lamp_w) = (0.0f32, 0.0f32, None, [0.0f32; 3]);
+        for j in 0..8 {
+            let l = x[17 + j];
+            if l[2] <= 0.0 {
+                continue;
+            }
+            let (ex, ey) = ((px[0] - l[0]) / (us::GLX * h), (px[1] - l[1]) / (us::GLY * h));
+            let e2 = ex * ex + ey * ey;
+            if e2 > 1.6 {
+                continue;
+            }
+            let wt = (-e2 * 1.6).exp() * l[2];
+            let crest = smooth(0.15, 0.9, hs / us::HRMS) * wt;
+            let lc = rgb(x[25 + j]);
+            if crest > 0.02 {
+                lamp_g = lamp_g.max(crest * 2.1);
+                lamp_col = Some(lc);
+                lamp_wash += crest * 0.16;
+            }
+            lamp_wash += wt * 0.02;
+            lamp_w = lc;
+        }
+        // the wash: the surface's light, melting into the haze with distance
+        wash = [0, 1, 2].map(|k| haze[k] * (1.0 - fog) * us::HAZE + deep[k] * fog * 0.7 + sky_c[k] * lum * 0.34 + sun_c[k] * glint * 0.12);
+        g = glint;
+        col = mix3(sky_c, sun_c, (glint * 0.6).clamp(0.0, 1.0));
+        if rk > 0.05 {
+            col = mix3(col, rc, (rk * 2.2).clamp(0.0, 1.0));
+            wash = add3(wash, rc, rk * 0.06);
+        }
+        g *= 1.0 + 0.5 * fl;
+        g = g.max(lamp_g);
+        if let Some(lc) = lamp_col {
+            col = lc;
+        }
+        wash = add3(wash, lamp_w, lamp_wash);
+    } else {
+        // the deep: the haze at the horizon, dark quickly below it
+        let hz_y = 0.5 * h + us::PITCH.tan() / us::UFOV * h;
+        let down = ((px[1] - hz_y) / (h - hz_y)).clamp(0.0, 1.0);
+        wash = mix3(haze.map(|v| v * 0.9), dark, down.powf(0.35));
+        col = ray_c;
+        // specks drifting up
+        let rr = r as f32 + t * 0.5;
+        let (pr, pc) = ((rr / 4.0).floor() as i32, ci / 4);
+        if hash3(pc, pr, 21) < 0.04 && ci % 4 == (hash3(pc, pr, 22) * 4.0).floor() as i32 && (rr.floor() as i32) % 4 == 0 {
+            s = 0.05;
+        }
+    }
+    [[g + us::POINT * s, s, lum, up], [wash[0], wash[1], wash[2], 1.0], [col[0], col[1], col[2], 1.0]]
+}
+
+/// fs_shaft: the light shaft seen along cell (c, r)'s ray, traced from where the swells focus the sunlight
+fn undersea_shaft(u: &U, c: usize, r: usize) -> f32 {
+    let (x, wv) = (u.x, u.waves);
+    let d = eye_ray(u, [(c as f32 + 0.5) * u.cell[0], (r as f32 + 0.5) * u.cell[1]]);
+    let sl = rgb(x[10]);
+    let tmax = if d[1] > 0.004 { (us::DEPTH / d[1]).min(us::REACH) } else { us::REACH };
+    let look = dot3(d, sl);
+    let forward = 0.06 + (-(1.0 - look) / 0.3).exp();
+    let jit = hash3(c as i32, r as i32, 41);
+    let dt = tmax / us::STEPS as f32;
+    let mut sum = 0.0f32;
+    for k in 0..us::STEPS {
+        let tt = (k as f32 + jit) * dt;
+        let p = d.map(|v| v * tt);
+        let under = us::DEPTH - p[1];
+        if under <= 0.02 {
+            continue;
+        }
+        let back = under / sl[1];
+        let q = [p[0] + sl[0] * back, p[2] + sl[2] * back];
+        let mut lap = 0.0f32;
+        for w in 2..9 {
+            lap -= wv.st[w] * wv.kk[w] * ((wv.dx[w] * q[0] + wv.dy[w] * q[1]) * wv.kk[w] - x[w / 4][w % 4] + w as f32 * 1.7).cos();
+        }
+        let gg = 1.0 + us::FOC * under * lap;
+        let focus = 1.0 / gg.abs().max(0.28);
+        let bunch = (focus - 1.05).max(0.0).powf(1.6);
+        sum += bunch * (-(tt + back) * us::FOG * 1.4).exp() * dt;
+    }
+    sum * forward * 0.12
+}
+
+/// fs_mix: the shafts smoothed into the wash, and the net of light (characters
+/// only where the surface is brighter than round it)
+fn undersea_mix(u: &U, cells: &mut [Cell], shafts: &mut Vec<f32>, cols: usize, rows: usize) {
+    let (hc, hr) = (cols.div_ceil(2), rows.div_ceil(2));
+    shafts.resize(hc * hr, 0.0);
+    in_bands(shafts, hc, |r0, band| {
+        for (i, v) in band.iter_mut().enumerate() {
+            *v = undersea_shaft(u, (i % hc) * 2, (r0 + i / hc) * 2);
+        }
+    });
+    let lum: Vec<f32> = cells.iter().map(|c| c[0][2]).collect();
+    let (shafts, lum) = (&*shafts, &lum);
+    in_bands(cells, cols, |r0, band| {
+        for (i, cell) in band.iter_mut().enumerate() {
+            let (c, r) = (i % cols, r0 + i / cols);
+            let (mut a, mut b) = (0.0f32, 0.0f32);
+            for dy in -2i32..=2 {
+                let ry = (r as i32 + dy).clamp(0, rows as i32 - 1) as usize;
+                let wy = (3 - dy.abs()) as f32 / 9.0;
+                for dx in -4i32..=4 {
+                    let rx = (c as i32 + dx).clamp(0, cols as i32 - 1) as usize;
+                    let wx = (5 - dx.abs()) as f32 / 25.0;
+                    a += wx * wy * shafts[(ry / 2).min(hr - 1) * hc + (rx / 2).min(hc - 1)];
+                    b += lum[ry * cols + rx];
+                }
+            }
+            b /= 45.0;
+            let px = [(c as f32 + 0.5) * u.cell[0], (r as f32 + 0.5) * u.cell[1]];
+            let d = eye_ray(u, px);
+            let side = if d[1] < 0.0 { (d[1] * 5.0).exp() * 0.35 } else { 0.35 + 0.65 * smooth(0.02, 0.3, d[1]) };
+            let v = us::AREF * (a.max(0.0) / us::AREF).powf(1.0 + us::CLEAR) * us::RAYG * 1.6 * side * (1.0 - 0.8 * smooth(0.66, 0.86, px[1] / u.res[1]));
+            let raw = cell[0];
+            let mut g = raw[0];
+            if raw[3] > 0.5 {
+                g += ((raw[2] - b).max(0.0) * us::NETG / (1.0 + 1.5 * b)).min(0.9) * (1.0 + 0.5 * u.flash);
+            }
+            // how far off the cell is, the way shimmer's points size their bloom
+            let pp = [(px[0] - 0.5 * u.res[0]) / u.res[1], -(px[1] - 0.5 * u.res[1]) / u.res[1]];
+            let sd = norm3([pp[0] * FOV, -0.7071 + pp[1] * FOV * 0.7071, 0.7071 + pp[1] * FOV * 0.7071]);
+            let far = smooth(9.0, 13.5, CAMH / -sd[1]);
+            cell[0] = [g, raw[1], far, 1.0];
+            let ray = rgb(u.x[8]);
+            for k in 0..3 {
+                cell[1][k] += ray[k] * v;
+            }
+        }
+    });
 }

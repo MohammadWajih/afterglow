@@ -59,9 +59,6 @@ pub fn start(app: &AppHandle) {
                 let usage = format!("POST http://127.0.0.1:{PORT}/signal with JSON: source (a name), kind (new, unread, clear or flash), optional count, colour (#rrggbb), afterglow (seconds)");
                 let commands = format!("POST http://127.0.0.1:{PORT}/command with JSON: do (pause, resume, toggle-pause, next, previous, wallpaper with id, or screensaver)");
                 reply(200, serde_json::json!({ "afterglow": usage, "commands": commands, "jobs": format!("POST http://127.0.0.1:{PORT}/job with JSON: id, state (start, needs, done, failed or end), optional name"), "agents": format!("POST http://127.0.0.1:{PORT}/hook/<agent>: the hooks of claude, codex, gemini, cursor, opencode and aider (Settings → agents connects them)") }).to_string())
-            } else if req.method() == &Method::Get && req.url() == "/screensaver" {
-                // AfterGlow.scr waits on this while Windows' screensaver runs
-                reply(200, serde_json::json!({ "running": crate::screensaver::running() }).to_string())
             } else if req.method() == &Method::Post && req.url() == "/signal" {
                 let mut body = String::new();
                 match req.as_reader().take(MAX_BODY).read_to_string(&mut body) {

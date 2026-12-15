@@ -3,14 +3,10 @@
 // native crate's cover mode, native/src/cover.rs).
 //
 // Who starts it:
-//   - Windows: Windows itself. AfterGlow.scr (a copy of AfterGlow's own exe,
-//     main.rs) is set as Windows' screensaver; when Windows starts it, it asks
-//     the running AfterGlow over the endpoint (`{"do":"screensaver"}`) and
-//     waits until it's over. Windows then also locks, if "lock" is on. Under
-//     a company policy that sets the screensaver, AfterGlow keeps its own
-//     timer instead.
-//   - macOS: AfterGlow's own timer (a .saver can't be made without Apple's
-//     paid signing). Apple's own screensaver should be set to Never: if it
+//   - AfterGlow's own timer (start_loop), on both systems. Never Windows: see
+//     "Windows' screensaver setting" below. It doesn't start over the lock
+//     screen.
+//   - macOS: a .saver can't be made without Apple's paid signing. Apple's own screensaver should be set to Never: if it
 //     starts anyway, ours steps aside.
 //   - By hand: Settings' "start now", the tray, a shortcut, a hover corner.
 //
@@ -205,16 +201,13 @@ static RUNNING: AtomicBool = AtomicBool::new(false);
 /// How it was started
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum By {
-    /// Windows started AfterGlow.scr, which asked us (Windows locks by itself)
-    Windows,
-    /// our own timer (macOS; Windows under a company policy)
+    /// our own timer
     Timer,
     /// start now: Settings, the tray, a shortcut, a hover corner
     Hand,
 }
 
 struct Run {
-    by: By,
     started: Instant,
     /// the wallpaper on show, and when it came on
     wall: String,
@@ -350,7 +343,7 @@ pub fn start(app: &AppHandle, by: By) -> Result<(), String> {
             crate::platform::hold_screen(true);
         }
         crate::alog!("afterglow: screensaver on ({by:?}): {wall}");
-        *run = Some(Run { by, started: Instant::now(), wall: wall.clone(), since: Instant::now(), black: false, walls });
+        *run = Some(Run { started: Instant::now(), wall: wall.clone(), since: Instant::now(), black: false, walls });
         RUNNING.store(true, Ordering::Relaxed);
         LAST.lock().unwrap().clear();
         drop(run);
@@ -373,8 +366,7 @@ pub fn stop(app: &AppHandle, woken: bool) {
     crate::platform::hold_screen(false);
     let p = prefs(app);
     crate::alog!("afterglow: screensaver off after {} s{}", run.started.elapsed().as_secs(), if woken { " (you're back)" } else { "" });
-    // Windows locks by itself when it started AfterGlow.scr with "lock" on
-    if woken && p.lock && run.by != By::Windows && !crate::platform::lock_screen() {
+    if woken && p.lock && !crate::platform::lock_screen() {
         crate::alog!("afterglow: screensaver: couldn't lock");
     }
     host::apply_pause(app);
@@ -427,20 +419,12 @@ fn held(p: &Prefs) -> Option<&'static str> {
     None
 }
 
-/// Does Windows start it (AfterGlow.scr set as Windows' screensaver)? Else our own timer does.
-pub fn windows_starts_it() -> bool {
-    #[cfg(windows)]
-    return !crate::platform::policy_sets_saver();
-    #[cfg(not(windows))]
-    false
-}
 
 pub fn start_loop(app: &AppHandle) {
     let app = app.clone();
     std::thread::spawn(move || {
         // the timer starts it once per time away: input again re-arms it
         let mut armed = true;
-        let mut was_held = false;
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let p = prefs(&app);
@@ -454,16 +438,6 @@ pub fn start_loop(app: &AppHandle) {
                 armed = true;
             }
             let hold = if p.on { held(&p) } else { None };
-            // On Windows, Windows' timer starts it: hold it back from there
-            // with a "keep the screen on" request of our own while something
-            // says not to (Windows' own screensavers don't start then either)
-            if windows_starts_it() {
-                if hold.is_some() != was_held {
-                    crate::platform::hold_screen(hold.is_some());
-                    was_held = hold.is_some();
-                }
-                continue;
-            }
             if !p.on || !armed || idle < p.after as f64 * 60.0 || app.state::<Host>().user_paused.load(Ordering::Relaxed) {
                 continue;
             }
@@ -500,7 +474,7 @@ fn tick(app: &AppHandle, p: &Prefs) {
             stop(app, woken);
             return;
         }
-        // Apple's own screensaver came up: ours steps aside
+        // Apple's own screensaver, or Windows' lock screen, came up: ours steps aside
         if crate::platform::system_saver_running() {
             drop(run);
             stop(app, false);
@@ -538,55 +512,37 @@ fn tick(app: &AppHandle, p: &Prefs) {
 }
 
 // ---- Windows' screensaver setting ----
+//
+// AfterGlow is never Windows' screensaver: Windows runs a screensaver on a
+// desktop of its own (the one the lock screen uses), which AfterGlow's
+// windows on the ordinary desktop can't draw on or hear input from. 0.3.0's
+// first builds set AfterGlow.scr there, and the PC went grey with no way back
+// but a restart. AfterGlow's own timer starts it instead (start_loop), on the
+// ordinary desktop, and locks with LockWorkStation when it ends.
 
-/// AfterGlow.scr beside AfterGlow's exe: a copy of the exe (main.rs answers
-/// Windows' /s, /p, /c), made again when the exe has changed (an update)
-#[cfg(windows)]
-fn scr_path() -> Result<std::path::PathBuf, String> {
-    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-    let scr = exe.with_file_name("AfterGlow.scr");
-    let stale = match (std::fs::metadata(&exe), std::fs::metadata(&scr)) {
-        (Ok(e), Ok(s)) => e.len() != s.len() || e.modified().ok() > s.modified().ok(),
-        _ => true,
-    };
-    if stale {
-        std::fs::copy(&exe, &scr).map_err(|e| format!("couldn't make {}: {e}", scr.display()))?;
-    }
-    Ok(scr)
-}
-
-/// Windows' setting before AfterGlow took it, kept in the config folder
+/// Windows' setting before an earlier build took it, kept in the config folder
 #[cfg(windows)]
 fn backup_file(app: &AppHandle) -> Option<std::path::PathBuf> {
     app.path().app_config_dir().ok().map(|d| d.join("screensaver-backup.json"))
 }
 
-/// Make Windows' screensaver setting match ours: AfterGlow.scr while on (and
-/// no policy decides it), what was there before when off
+/// Undo what an earlier build did: Windows' own screensaver setting back as it
+/// was, or at least AfterGlow.scr out of it. Run at start and on every change.
 pub fn sync_windows(app: &AppHandle) {
     #[cfg(windows)]
     {
-        let p = prefs(app);
-        let Some(backup) = backup_file(app) else { return };
         let ours = |s: &crate::platform::SaverSetting| s.exe.as_deref().is_some_and(|e| e.to_ascii_lowercase().ends_with("afterglow.scr") || e.to_ascii_lowercase().contains("afterg~"));
-        if p.on && windows_starts_it() {
-            let now = crate::platform::saver_setting();
-            if !backup.exists() && !ours(&now) {
-                let _ = std::fs::write(&backup, serde_json::to_string_pretty(&now).unwrap_or_default());
-            }
-            match scr_path().and_then(|scr| crate::platform::set_saver(&scr, p.after * 60, p.lock)) {
-                Ok(()) => crate::alog!("afterglow: screensaver: Windows starts AfterGlow after {} min", p.after),
-                Err(e) => {
-                    crate::alog!("afterglow: screensaver: couldn't set Windows' screensaver ({e})");
-                    *LAST.lock().unwrap() = e;
-                }
-            }
-        } else if let Ok(text) = std::fs::read_to_string(&backup) {
-            if let Ok(before) = serde_json::from_str::<crate::platform::SaverSetting>(&text) {
-                crate::platform::put_back_saver(&before);
-                crate::alog!("afterglow: screensaver: Windows' own setting put back");
-            }
+        let Some(backup) = backup_file(app) else { return };
+        if let Some(before) = std::fs::read_to_string(&backup).ok().and_then(|t| serde_json::from_str::<crate::platform::SaverSetting>(&t).ok()) {
+            crate::platform::put_back_saver(&before);
             let _ = std::fs::remove_file(&backup);
+            crate::alog!("afterglow: screensaver: Windows' own setting put back");
+        } else if ours(&crate::platform::saver_setting()) {
+            crate::platform::put_back_saver(&crate::platform::SaverSetting::default());
+            crate::alog!("afterglow: screensaver: AfterGlow taken out of Windows' screensaver setting");
+        }
+        if let Ok(exe) = std::env::current_exe() {
+            let _ = std::fs::remove_file(exe.with_file_name("AfterGlow.scr"));
         }
     }
     #[cfg(not(windows))]
@@ -599,8 +555,8 @@ pub fn sync_windows(app: &AppHandle) {
 pub struct State {
     pub prefs: Prefs,
     pub running: bool,
-    /// "windows" (Windows starts it) | "policy" (a company sets the
-    /// screensaver: AfterGlow's own timer) | "mac" | "other"
+    /// "timer" (AfterGlow's own timer, Windows) | "policy" (the same, and a
+    /// company sets Windows' own screensaver too) | "mac" | "other"
     pub system: &'static str,
     /// Apple's own screensaver starts after this many minutes (macOS; None: never)
     pub apple_minutes: Option<u32>,
@@ -616,7 +572,7 @@ pub fn screensaver_state(app: AppHandle) -> State {
     let system = if cfg!(target_os = "macos") {
         "mac"
     } else if cfg!(windows) {
-        if windows_starts_it() { "windows" } else { "policy" }
+        if crate::platform::policy_sets_saver() { "policy" } else { "timer" }
     } else {
         "other"
     };
@@ -654,14 +610,12 @@ pub fn start_screensaver(app: AppHandle) -> Result<(), String> {
     start(&app, By::Hand)
 }
 
-/// Settings → screensaver's "open Windows' screensaver settings" / "open Lock Screen settings"
+/// Settings → screensaver's "open Lock Screen settings" (macOS)
 #[tauri::command]
 pub fn open_system_saver_settings() -> Result<(), String> {
-    #[cfg(windows)]
-    let r = std::process::Command::new("control.exe").args(["desk.cpl,,@screensaver"]).spawn();
     #[cfg(target_os = "macos")]
     let r = std::process::Command::new("open").arg("x-apple.systempreferences:com.apple.Lock-Screen-Settings.extension").spawn();
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(not(target_os = "macos"))]
     let r: std::io::Result<()> = Err(std::io::Error::other("not on this system"));
     r.map(|_| ()).map_err(|e| e.to_string())
 }

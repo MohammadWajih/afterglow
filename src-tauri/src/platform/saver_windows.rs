@@ -3,20 +3,18 @@
 //   lock_screen()            lock the PC (the screensaver's "lock when it ends")
 //   mic_or_camera_in_use()   an app is using the microphone or the camera now
 //                            (a call: don't start)
-//   screen_held_on()         another app asks for the screen to stay on (a
-//                            video, a call). Windows only tells an admin
-//                            (powercfg /requests), so this says no; Windows'
-//                            own screensaver timer, which AfterGlow uses on
-//                            Windows, does know.
+//   screen_held_on()         an app asks for the screen to stay on (a video, a
+//                            call, keep awake)
 //   hold_screen(on)          keep the screen on while the screensaver runs
 //                            ("keep going"), apart from keep awake's request
 //   screen_off()             the screens off now (its "let the screen sleep")
-//   system_saver_running()   Apple's screensaver is up (macOS only: false here)
+//   system_saver_running()   Windows' own desktop is in front (the lock screen,
+//                            a UAC prompt, its own screensaver): ours keeps out
 //   system_saver_minutes()   when Apple's screensaver starts (macOS only: None)
 //
-// and Windows' own screensaver setting, which makes Windows start AfterGlow:
+// and Windows' own screensaver setting, which AfterGlow no longer takes (see
+// screensaver.rs) but puts back if an earlier build did:
 //   saver_setting()          what's set now (HKCU\Control Panel\Desktop)
-//   set_saver(...)           AfterGlow.scr as the screensaver, after N seconds, locking or not
 //   put_back_saver(...)      what was set before
 //   policy_sets_saver()      a company policy decides the screensaver: ours is ignored
 
@@ -95,9 +93,14 @@ fn subkeys(key: &str) -> Vec<String> {
     out
 }
 
-/// Windows doesn't tell an ordinary app about other apps' "keep the screen on" requests
+/// Some app asks for the screen to stay on: a video playing, a call, keep
+/// awake. Windows says that one does, not which (that takes an admin).
 pub fn screen_held_on() -> bool {
-    false
+    use windows::Win32::System::Power::{CallNtPowerInformation, SystemExecutionState};
+    const ES_DISPLAY_REQUIRED: u32 = 2;
+    let mut state = 0u32;
+    let status = unsafe { CallNtPowerInformation(SystemExecutionState, None, 0, Some(&mut state as *mut u32 as *mut c_void), 4) };
+    status.0 == 0 && state & ES_DISPLAY_REQUIRED != 0
 }
 
 /// Keep the screen on while the screensaver runs ("keep going"). A request
@@ -137,8 +140,23 @@ pub fn screen_off() {
     }
 }
 
+/// Windows has a desktop of its own in front: the lock screen, a password or
+/// UAC prompt, or a screensaver of its own. AfterGlow's screensaver doesn't
+/// start then, and steps aside if it's running: its windows are on the user's
+/// desktop and could neither be seen nor hear input from there.
 pub fn system_saver_running() -> bool {
-    false
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::StationsAndDesktops::{CloseDesktop, GetUserObjectInformationW, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, UOI_NAME};
+    unsafe {
+        // the lock screen's desktop can't be opened by us at all
+        let Ok(desk) = OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) else { return true };
+        let mut name = [0u16; 64];
+        let mut needed = 0u32;
+        let ok = GetUserObjectInformationW(HANDLE(desk.0), UOI_NAME, Some(name.as_mut_ptr().cast()), (name.len() * 2) as u32, Some(&mut needed)).is_ok();
+        let _ = CloseDesktop(desk);
+        let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
+        ok && !String::from_utf16_lossy(&name[..len]).eq_ignore_ascii_case("default")
+    }
 }
 
 pub fn system_saver_minutes() -> Option<u32> {
@@ -205,24 +223,6 @@ pub fn policy_sets_saver() -> bool {
     [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].iter().any(|&root| ["SCRNSAVE.EXE", "ScreenSaveActive", "ScreenSaveTimeOut"].iter().any(|v| text(root, POLICY, v).is_some()))
 }
 
-/// The short (8.3) form of a path, which Windows starts without trouble even
-/// with spaces in it (falls back to the path as it is)
-fn short_path(path: &str) -> String {
-    use windows::Win32::Storage::FileSystem::GetShortPathNameW;
-    let long = wide(path);
-    let mut buf = [0u16; 1024];
-    let n = unsafe { GetShortPathNameW(PCWSTR(long.as_ptr()), Some(&mut buf)) } as usize;
-    if n == 0 || n >= buf.len() { path.to_string() } else { String::from_utf16_lossy(&buf[..n]) }
-}
-
-/// Make `scr` Windows' screensaver, starting after `seconds`, locking on the
-/// way back or not. Windows hears it at once.
-pub fn set_saver(scr: &std::path::Path, seconds: u32, secure: bool) -> Result<(), String> {
-    set_text("SCRNSAVE.EXE", Some(&short_path(&scr.to_string_lossy())))?;
-    apply(&SaverSetting { exe: None, active: Some("1".into()), timeout: Some(seconds.to_string()), secure: Some(if secure { "1" } else { "0" }.into()) });
-    Ok(())
-}
-
 /// Put back what was set before AfterGlow (values that weren't there are taken away again)
 pub fn put_back_saver(before: &SaverSetting) {
     let _ = set_text("SCRNSAVE.EXE", before.exe.as_deref());
@@ -255,6 +255,22 @@ mod tests {
     use super::*;
 
     /// What's set on this PC, and whether a policy decides it (prints only)
+    #[test]
+    #[ignore]
+    fn live_screen_held_on() {
+        println!("held before: {}", screen_held_on());
+        hold_screen(true);
+        println!("while we hold it: {}", screen_held_on());
+        hold_screen(false);
+        println!("released: {}", screen_held_on());
+    }
+
+    #[test]
+    #[ignore]
+    fn live_system_desktop() {
+        println!("Windows' own desktop in front: {}", system_saver_running());
+    }
+
     #[test]
     #[ignore]
     fn live_saver_setting() {

@@ -200,8 +200,7 @@ pub fn run() {
             calendar::start(app.handle());
             updates::start(app.handle());
             shortcuts::start(app.handle());
-            // Windows' screensaver setting follows ours (AfterGlow.scr made
-            // again after an update), and the timer for when Windows doesn't start it
+            // undo an earlier build's hold on Windows' screensaver setting; then our own timer
             screensaver::sync_windows(app.handle());
             screensaver::start_loop(app.handle());
             tray::repoint_autostart(app.handle());

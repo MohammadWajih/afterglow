@@ -8,7 +8,7 @@
   - **Waiting apps** as lights in the wallpaper, a list readable from the sofa, both, or nothing. New messages can pulse while it runs, or wait until you're back.
   - **After a while** it can keep going, go black, or let the screen sleep; on battery it can slow down or go black. The picture shifts a few pixels now and then so nothing burns in.
   - **It holds off** while a video or call keeps the screen on, while an app is fullscreen (games, presentations) and while the microphone or camera is in use (on a Mac, the microphone).
-  - **On Windows**, AfterGlow shows up in Windows' own screensaver settings while this is on, and turning it off puts back the screensaver you had. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
+  - **On Windows**, AfterGlow keeps its own time while it runs and leaves Windows' own screensaver setting as it is.
   - **On a Mac**, AfterGlow is the screensaver: it keeps its own time and locks the Mac when it ends. If Apple's screensaver is set to start sooner, Settings tells you, and AfterGlow steps aside when Apple's starts.
 - **Favourites are a `<3` now** on the wallpaper cards, instead of a star. In the tray menu they're just their names.
 
@@ -16,7 +16,7 @@
 
 0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
 
-1. If you use the screensaver, switch it off first in Settings → screensaver (0.1.25 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
+1. If you use the screensaver, switch it off first in Settings → screensaver (0.1.25 has none). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
 2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.3.0. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
 4. 0.1.25 will offer 0.3.0 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".

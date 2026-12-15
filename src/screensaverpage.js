@@ -32,7 +32,7 @@ export function statusOf(st) {
 /** Who starts it, said under the status */
 export function whoStarts(system) {
   return {
-    windows: "Started by Windows: it shows in Windows' own screensaver settings as AfterGlow.",
+    timer: "Started by AfterGlow's own timer while AfterGlow runs (Windows' own screensaver setting is left as it is).",
     policy: "Started by AfterGlow's own timer (your company's screensaver can't be changed).",
     mac: "Started by AfterGlow's own timer.",
   }[system] ?? "";
@@ -48,7 +48,7 @@ export function previewWall(p, desktop) {
 export function startScreensaver({ invoke, pics, settings, query }) {
   const page = $("#page-screensaver");
   const note = $("#ss-note");
-  let st = { prefs: { ...DEFAULTS }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: null, note: "", held: "" };
+  let st = { prefs: { ...DEFAULTS }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "timer", apple_minutes: null, note: "", held: "" };
   let changedAt = -Infinity;
   let shownWall = "";
 
@@ -108,7 +108,6 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     $("#ss-pick-hint").innerHTML = p.show === "turns" ? `Tick the ones to take turns. It starts with your favourites (<span class="ss-fav">&lt;3</span>).` : `Pick the wallpaper for the screensaver. <span class="ss-fav">&lt;3</span> = a favourite.`;
     if (!$("#ss-pick").hidden) cards();
 
-    $("#ss-windows").hidden = st.system !== "windows";
     $("#ss-policy").hidden = st.system !== "policy";
     $("#ss-mac").hidden = st.system !== "mac";
     const apple = $("#ss-apple");

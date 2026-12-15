@@ -44,6 +44,7 @@ fn a_message_glows_in_its_colour_and_fades_over_its_afterglow() {
         ("silicon-dark", "fades slowly and leaves a lasting change (not looked at yet)"),
         ("circuit", "no fading by 8 s and a lasting change (not looked at yet)"),
         ("magnet", "the message moves the whole field (mean change 10 of 255), so the change leans blue, the field's colour"),
+        ("dashboard", "by design: a message stays as a faint dotted mark on the charts for ten minutes and in the alert panel's list for an hour (Grafana's annotations, in the approved mock)"),
     ]);
     // before it, then 1, 2, 4, 8 and 13 s after it (gone from the list after 3 afterglows: 12 s)
     let at = [1.95, 3.0, 4.0, 6.0, 10.0, 15.0];

@@ -9,6 +9,7 @@ const SUN_X = 0.62; // where the glow is strongest across the screen
 const WB = 2.6;
 const TRAVEL = 3.0;
 const POINT = 2.4;
+const FLARE = 0.55; // a point's cross of light (glow.wgsl bloomAt)
 
 struct Sea {
   col: vec3f,

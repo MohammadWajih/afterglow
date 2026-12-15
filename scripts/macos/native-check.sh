@@ -248,7 +248,7 @@ measure() {
     echo "$(echo "scale=1; ($after - $before) * 100 / $secs" | bc) % $mb MB"
 }
 
-NATIVE_WALLS="jellyfish big-jellyfish satin marble planet shimmer pond cloudsea paws radar impossible silicon silicon-processor silicon-dark circuit currents magnet sakura constellation blackhole startrails clock attractor silk drape"
+NATIVE_WALLS="jellyfish big-jellyfish satin marble planet shimmer pond undersea cloudsea paws radar impossible silicon silicon-processor silicon-dark circuit currents magnet sakura constellation blackhole startrails clock attractor silk drape"
 MEASURED="satin jellyfish blackhole planet marble"
 BAD='PANIC|native wall stopped|couldn.t start|not drawn'
 

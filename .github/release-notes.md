@@ -1,18 +1,17 @@
 ### What's new
 
-- **Cat**, a new wallpaper: a kitten drawn only by the light on its rim, sitting in a small pool of light under a few stars. Every half minute it changes pose (sitting, a loaf, curled up asleep, a play bow), its outline carried across by drifting specks; it blinks, flicks an ear now and then and its tail sways. Or pick one pose in Settings and it keeps it. Five palettes named after real cats: Lucky (warm lamp light and monitor blue, amber eyes), Nooshie, Sylvester, Mishka and AfterGlow green. A new message lights its eyes in the app's colour; each waiting app is a firefly it watches, and resting the cursor on a firefly marks it seen.
-- **Desk pets keep still:** a pet no longer jumps sideways in its corner when its job changes state. The cat taps one paw at a time as it types, and the duck types at a laptop in front of it.
-- **Resting on the desk pet only looks:** it opens the list of what's waiting and no longer marks everything seen, so you can check on running work without dismissing it. Things are still marked seen on the edge or in the waiting list.
-- **Fixed:** with Rendering set to GPU, wallpaper cards in Settings could stay blank while the wallpaper slept (the desktop hidden for a while). They are drawn on the CPU then.
+- **Under the surface**, a new wallpaper: you look up at the sea from below. Light comes through the moving surface, bends at its edge, and falls in shafts that sway with the waves. A thin strip of deep water sits at the bottom. Palettes are times of day: noon, morning, dusk, night (moonlight) and AfterGlow green, and the sun moves with each. A message spreads rings across the surface in the app's colour. Each waiting app is a band of water whose wave crests glow in its colour; rest the cursor on it to mark it seen.
+- **Dashboard**, a new wallpaper: this computer's own numbers as a control panel. It shows gauges for CPU, memory, graphics and video memory, plus temperatures, network and disk, a honeycomb of cores, and charts of the last minutes. An alert panel lists waiting apps and recent messages; rest the cursor on a row to mark it seen. Everything is read on this computer and never leaves it. On a Mac it shows less for now: processor, memory, disk and uptime.
+- **Hover corners hold steady:** on a Mac, the waiting list in a corner no longer flickers on and off while the cursor rests there. An empty list ("nothing waiting") is as easy to stay on as one with entries.
 
 ### If 0.2 doesn't suit your PC
 
 0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. Quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.6. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.7. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.1.25 will offer 0.2.6 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.1.25 will offer 0.2.7 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

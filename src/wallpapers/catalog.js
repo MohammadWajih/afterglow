@@ -73,6 +73,13 @@ export const DETAILS = {
     flash: "The rings brighten.",
     hover: "None.",
   },
+  undersea: {
+    about: "Looking up at the sea's surface from just under it: sky through the ripples, the sun broken into glitter, a net of light dancing overhead and shafts of light reaching down into the dark.",
+    message: "A ring of ripples spreads on the surface, lit in the app's colour.",
+    waiting: "A band of the surface where the passing swells light up in the app's colour. Rest your cursor on it for a moment to mark it seen.",
+    flash: "The light on the surface flares.",
+    hover: "None.",
+  },
   sakura: {
     about: "A cherry branch at night, crossing the moon. The wind comes in gusts: the twigs sway, and petals tear loose and flutter down.",
     message: "A blossom opens in the app's colour, sheds a few petals, and fades back to pink.",
@@ -176,6 +183,13 @@ export const DETAILS = {
     message: "A new contact comes in from the rim in the app's colour.",
     waiting: "Each app is a contact labelled with its name, refreshed on every sweep. Rest your cursor on it for a moment to mark it seen.",
     flash: "The whole screen flares.",
+    hover: "None.",
+  },
+  dashboard: {
+    about: "This computer at work, as a control panel in characters: gauges, temperatures, cores, charts of the last ten minutes. The numbers are read here and stay here.",
+    message: "A dotted line in the app's colour marks the moment on every chart, the cpu gauge takes its colour for a while, and the alert panel lights up.",
+    waiting: "Each app is a row in the alert panel with a blinking light. Rest your cursor on its row for a moment to mark it seen.",
+    flash: "Everything brightens for a moment.",
     hover: "None.",
   },
   circuit: {
@@ -293,6 +307,15 @@ export const WALLPAPERS = [
       { key: "rain", label: "rain", choices: [["1", "light"], ["", "steady"], ["3.5", "heavy"]] },
       { key: "water", label: "water", choices: [["", "soft colour"], ["black", "black"]] },
     ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "undersea",
+    name: "under the surface",
+    about: "Looking up at the sea's surface from below.",
+    tag: "nature",
+    // times of day: each also moves the sun (palettes.js UNDERSEA)
+    options: [{ key: "tint", label: "palette", choices: [["", "noon"], ["morning", "morning"], ["dusk", "dusk"], ["night", "night"], ["green", "AfterGlow green"]] }],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {
@@ -492,6 +515,14 @@ export const WALLPAPERS = [
     about: "A long exposure of the stars over mountains.",
     tag: "sky",
     options: [{ key: "tint", label: "palette", choices: [["", "natural"], ["colour", "star colours"], ["cool", "cool"], ["warm", "warm"], ["green", "AfterGlow green"]] }],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "dashboard",
+    name: "dashboard",
+    about: "This computer's own numbers as a control panel; waiting apps are alerts.",
+    tag: "tech",
+    options: [PHOSPHOR, CRT],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

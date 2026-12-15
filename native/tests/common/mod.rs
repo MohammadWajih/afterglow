@@ -47,6 +47,10 @@ pub fn opts_for(scene: &scenes::Scene) -> Opts {
     if scene.name == "big-jellyfish" {
         o.insert("hue".into(), "2".into());
     }
+    if scene.name == "dashboard" {
+        // the made-up machine, not this computer, so runs are the same everywhere
+        o.insert("data".into(), "demo".into());
+    }
     o
 }
 

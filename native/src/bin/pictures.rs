@@ -71,6 +71,10 @@ fn still_hooks(wallpaper: &str, opts: &mut Opts, at: f64) {
     if wallpaper == "big-jellyfish" && !opts.contains_key("hue") {
         opts.insert("still_hue".into(), ((at * 7.3).floor() as i64).to_string());
     }
+    // the dashboard reads this computer: references use its made-up machine instead
+    if wallpaper == "dashboard" && !opts.contains_key("data") {
+        opts.insert("data".into(), "demo".into());
+    }
 }
 
 /// The native renderers

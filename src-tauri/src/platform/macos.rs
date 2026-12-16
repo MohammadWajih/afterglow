@@ -344,6 +344,25 @@ fn notch_of(d: &CGRect, screens: &[(CGRect, CGRect, f64)]) -> f64 {
     screens.iter().find(|(f, _, _)| (f.origin.x - d.origin.x).abs() < 1.0 && (f.origin.y - d.origin.y).abs() < 1.0).map_or(0.0, |s| s.2)
 }
 
+/// Call `f` each time another Space comes in front: a desktop, or an app's
+/// full screen (a swipe, Control + arrow, Mission Control, a window going in
+/// or out of full screen). macOS says so itself
+/// (NSWorkspaceActiveSpaceDidChangeNotification), on the main thread, so `f`
+/// must be quick. Kept for as long as the app runs.
+pub fn on_space_change(f: impl Fn() + 'static) {
+    use objc2::class;
+    unsafe {
+        let workspace: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        let center: *mut AnyObject = msg_send![workspace, notificationCenter];
+        let name: *mut AnyObject = msg_send![class!(NSString), stringWithUTF8String: c"NSWorkspaceActiveSpaceDidChangeNotification".as_ptr()];
+        let block = block2::RcBlock::new(move |_note: *mut AnyObject| f());
+        let nobody: *mut AnyObject = std::ptr::null_mut();
+        let observer: *mut AnyObject = msg_send![center, addObserverForName: name, object: nobody, queue: nobody, usingBlock: &*block];
+        // never removed: the center keeps the block, and this keeps what it handed back
+        let _: *mut AnyObject = msg_send![observer, retain];
+    }
+}
+
 /// A fullscreen app or game on any display
 pub fn fullscreen_app_in_front() -> bool {
     let shown = displays();

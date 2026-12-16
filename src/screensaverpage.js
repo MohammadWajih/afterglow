@@ -250,7 +250,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       row("clock", `<div class="sv-now">${clockOn() ? `<span class="sv-art">${art(p.clock_style, 46, 22)}</span>` : ""}<b>${clockOn() ? p.clock_style : "none"}</b><button type="button" data-pick="clock" data-cmd="clock">change</button></div>`) +
       two(
         row("what's waiting", `<label><input type="checkbox" name="lights" ${lights() ? "checked" : ""} /> as lights</label><label><input type="checkbox" name="names" ${names() ? "checked" : ""} /> by name</label>`),
-        row("OLED care", moving() ? `<label title="They wander slowly round where you put them, one round every 10 minutes, so no pixel stays lit for hours."><input type="checkbox" name="oled" ${p.oled ? "checked" : ""} /> move ${moving()}</label>` : `<small>nothing here stays still</small>`),
+        row("OLED care", moving() ? `<label title="They wander a little round where you put them, one slow round every half hour, so no pixel stays lit for hours."><input type="checkbox" name="oled" ${p.oled ? "checked" : ""} /> move ${moving()}</label>` : `<small>nothing here stays still</small>`),
       ) +
       two(
         row("brightness", seg("brightness", [["full", "full"], ["dimmer", "dimmer"], ["dim", "dim"]], "brightness")),

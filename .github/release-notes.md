@@ -6,7 +6,7 @@
   - **Your password, when you want it.** Every time, only if you've been away for more than 1, 5, 15 or 30 minutes, or never.
   - **Screens off** after 10 minutes to 2 hours of screensaver, or never. A video, a call or a fullscreen game holds the screensaver back. If your computer turns its screens off before the screensaver would start, Settings says so, with a link to where that's set.
   - **OLED care.** The clock and the names of what's waiting drift slowly around where you put them, so no pixel stays lit for hours. It starts on if you already use OLED care for your wallpaper.
-  - **On Windows**, AfterGlow is Windows' own screensaver while this is on: Windows starts it, ends it and asks for your password, and it runs even when AfterGlow doesn't (then without your waiting apps). Turning it off, or uninstalling, puts back the screensaver you had. If it ever fails to draw twice in a row, it switches itself off and puts yours back. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
+  - **On Windows**, AfterGlow is Windows' own screensaver while this is on: Windows starts it and ends it, and it runs even when AfterGlow doesn't (then without your waiting apps). Turning it off, or uninstalling, puts back the screensaver you had. If it ever fails to draw twice in a row, it switches itself off and puts yours back. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
   - **On a Mac**, AfterGlow is the screensaver: it keeps its own time and locks the Mac when it ends. If Apple's screensaver is set to start sooner, Settings tells you, and AfterGlow steps aside when Apple's starts.
 - **Favourites are a `<3` now** on the wallpaper cards, instead of a star. In the tray menu they're just their names.
 - **The waiting list puts jobs that need you first**, then failed ones, so they're never among the ones cut off by "and 3 more".
@@ -15,6 +15,7 @@
   - Mission Control shows AfterGlow's picture on every desktop, not only the one you're on.
   - Less memory: pictures AfterGlow has finished with, and closed wallpaper windows, are given back (about 100 MB less after a few wallpaper changes on an M5).
   - The edge light no longer hangs in mid air for a moment after you swipe to an app's full screen.
+  - Opening AfterGlow again while it's running opens its Settings.
 
 ### If this version doesn't suit your PC
 

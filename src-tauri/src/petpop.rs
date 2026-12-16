@@ -15,41 +15,44 @@
 // from meanwhile steps out once you're back. Where the desktop shows in
 // its corner the pet on the wallpaper is in plain view, so it stays there.
 //
-// The window is native/src/petpop.rs. Windows only for now.
+// The window is native/src/petpop.rs, on Windows and macOS.
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::sync::Mutex;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use std::time::{Duration, Instant};
 
 use tauri::AppHandle;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use tauri::Manager;
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::host::Host;
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::jobs::Stepping;
 
 /// "try it" shows a sample for this long (seconds)
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const TRY_STAYS: f32 = 6.0;
 /// Where the pet stands, in from its corner of the work area (CSS px): the
 /// point that says whether the desktop shows there
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 const STANDS: (f64, f64) = (120.0, 70.0);
+
+/// Can it step out on this system?
+pub const CAN: bool = cfg!(any(windows, target_os = "macos"));
 
 #[derive(Default)]
 pub struct Pops {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     window: Mutex<Option<afterglow_native::petpop::PetPop>>,
     /// The jobs the pet is out for, and until when
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     out: Mutex<Option<(Vec<String>, Instant)>>,
 }
 
 /// May the pet step out now?
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn allowed(app: &AppHandle) -> bool {
     let host = app.state::<Host>();
     let quiet_dnd = host.settings.lock().unwrap().quiet_dnd;
@@ -65,31 +68,53 @@ fn allowed(app: &AppHandle) -> bool {
 /// Where it would stand: the work area (no taskbar) of the monitor the
 /// cursor is on, its scale, and whether windows hide the desktop where the
 /// pet stands in `corner`
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn stage(app: &AppHandle, corner: &str) -> Option<(afterglow_native::petpop::Rect, bool)> {
     let monitors = app.available_monitors().unwrap_or_default();
-    let cursor = app.cursor_position().ok();
-    let under = |m: &&tauri::Monitor| {
-        cursor.as_ref().is_some_and(|c| {
-            let (x, y) = (c.x - m.position().x as f64, c.y - m.position().y as f64);
-            x >= 0.0 && y >= 0.0 && x < m.size().width as f64 && y < m.size().height as f64
-        })
-    };
+    let cursor = crate::host::cursor_now(app);
+    let under = |m: &&tauri::Monitor| cursor.is_some_and(|c| crate::host::cursor_in(c, m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor()).is_some());
     let monitor = monitors.iter().find(under).or(monitors.first())?;
     let a = monitor.work_area();
     let scale = monitor.scale_factor();
     let (x0, y0, w, h) = (a.position.x as f64, a.position.y as f64, a.size.width as f64, a.size.height as f64);
     let x = if corner.ends_with("-right") { x0 + w - STANDS.0 * scale } else { x0 + STANDS.0 * scale };
     let y = if corner.starts_with("bottom") { y0 + h - STANDS.1 * scale } else { y0 + STANDS.1 * scale };
-    let hidden = !crate::platform::desktop_at(x, y);
+    // (desktop_at counts in the cursor's units: points on a Mac)
+    let unit = if cfg!(target_os = "macos") { scale } else { 1.0 };
+    let hidden = !crate::platform::desktop_at(x / unit, y / unit);
     Some((afterglow_native::petpop::Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height, scale: scale as f32 }, hidden))
 }
 
+/// A Mac's window is on every Space. Swiped to an app's full screen, where
+/// there is no Dock to stand on and the pet may not be out, it goes at once:
+/// as the Space changes, and once more when the swipe is over.
+#[cfg(target_os = "macos")]
+pub fn start(app: &AppHandle) {
+    let app = app.clone();
+    crate::platform::on_space_change(move || {
+        if app.state::<Pops>().out.lock().unwrap().is_none() {
+            return;
+        }
+        let app = app.clone();
+        std::thread::spawn(move || {
+            for wait in [0, 350] {
+                std::thread::sleep(Duration::from_millis(wait));
+                let pops = app.state::<Pops>();
+                if crate::platform::fullscreen_app_in_front() && pops.out.lock().unwrap().take().is_some() {
+                    if let Some(w) = pops.window.lock().unwrap().as_ref() {
+                        w.vanish();
+                    }
+                }
+            }
+        });
+    });
+}
+
 /// The pet goes back in now, if it's out (the "mark all as seen" shortcut)
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn go_in(_app: &AppHandle) {}
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn go_in(app: &AppHandle) {
     let was_out = app.state::<Pops>().out.lock().unwrap().take().is_some();
     if was_out {
@@ -99,10 +124,10 @@ pub fn go_in(app: &AppHandle) {
 
 /// Each second (from jobs.rs): the pet goes back in once its news is seen,
 /// and steps out when there is some
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub fn tick(_app: &AppHandle) {}
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub fn tick(app: &AppHandle) {
     let pops = app.state::<Pops>();
     // nothing out and no job to tell of: nothing to look at (most seconds)
@@ -146,7 +171,7 @@ pub fn tick(app: &AppHandle) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn show(app: &AppHandle, news: Stepping) {
     use afterglow_native::petpop::{PetPop, Show};
     let (pet, wall, tint) = {
@@ -180,7 +205,7 @@ fn show(app: &AppHandle, news: Stepping) {
     }
 }
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn hide(app: &AppHandle) {
     if let Some(w) = app.state::<Pops>().window.lock().unwrap().as_ref() {
         w.hide();
@@ -189,7 +214,7 @@ fn hide(app: &AppHandle) {
 
 /// "try it" (Settings → jobs): the pet steps out once, as it would for a
 /// question
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 #[tauri::command]
 pub fn try_petpop(app: AppHandle) -> Result<(), String> {
     // (no job of that id: a click on it opens nothing)
@@ -197,8 +222,8 @@ pub fn try_petpop(app: AppHandle) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 #[tauri::command]
 pub fn try_petpop(_app: AppHandle) -> Result<(), String> {
-    Err("the pet only steps out above windows on Windows for now".into())
+    Err("the pet can't step out on this system".into())
 }

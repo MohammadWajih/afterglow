@@ -243,7 +243,7 @@ function standIn(cmd, a) {
       s.claude = a.on;
       return save();
     case "jobs_state":
-      return { claude: s.claude ? "on" : "off", steps_out: !/Mac/.test(navigator.userAgent), tell: !s.deskpet?.on || s.jobs?.tell === "edge" ? "edge" : s.jobs?.tell === "both" ? "both" : "pet", agents: [["codex", "Codex", "In Codex, open /hooks and trust AfterGlow's hooks."], ["gemini", "Gemini", ""], ["cursor", "Cursor", ""], ["opencode", "opencode", "Start opencode again."], ["aider", "Aider", ""]].map(([id, name, then]) => ({ id, name, then, about: `What connecting ${name} changes.`, status: id === "cursor" ? "missing" : s.agents?.[id] ? "on" : "off" })), jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
+      return { claude: s.claude ? "on" : "off", steps_out: true, tell: !s.deskpet?.on || s.jobs?.tell === "edge" ? "edge" : s.jobs?.tell === "both" ? "both" : "pet", agents: [["codex", "Codex", "In Codex, open /hooks and trust AfterGlow's hooks."], ["gemini", "Gemini", ""], ["cursor", "Cursor", ""], ["opencode", "opencode", "Start opencode again."], ["aider", "Aider", ""]].map(([id, name, then]) => ({ id, name, then, about: `What connecting ${name} changes.`, status: id === "cursor" ? "missing" : s.agents?.[id] ? "on" : "off" })), jobs: [{ id: "1", name: "Claude northlight", state: "needs", secs: 40 }, { id: "2", name: "cargo", state: "running", secs: 312 }, { id: "3", name: "ffmpeg", state: "done", secs: 4000 }] };
     case "set_edge":
       s.edge = a.edge;
       return save();

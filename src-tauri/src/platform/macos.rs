@@ -976,6 +976,26 @@ pub fn desktop_at(x: f64, y: f64) -> bool {
     cover_at(x, y, false).is_none()
 }
 
+/// The process of the app in front: the one with the topmost ordinary window
+/// (ours left out: the Settings window)
+pub(super) fn front_process() -> Option<i32> {
+    let me = std::process::id() as f64;
+    unsafe {
+        // (front to back)
+        let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
+        if list.is_null() {
+            return None;
+        }
+        let front = (0..CFArrayGetCount(list)).find_map(|i| {
+            let info = CFArrayGetValueAtIndex(list, i);
+            let layer = info_number(info, kCGWindowLayer, CF_NUMBER_SINT64)?;
+            info_number(info, kCGWindowOwnerPID, CF_NUMBER_SINT64).filter(|&pid| layer == 0.0 && pid != me)
+        });
+        CFRelease(list);
+        front.map(|pid| pid as i32)
+    }
+}
+
 /// The app whose window is over this point where `desktop_at` says no (its
 /// name, as the window list gives it; "" when it has none). For the log only:
 /// the hover corners' cursor drops out there.
@@ -1129,7 +1149,7 @@ pub fn running_apps() -> Vec<crate::awake::RunningApp> {
 }
 
 /// An NSString as a Rust String
-unsafe fn ns_string(s: *mut AnyObject) -> Option<String> {
+pub(super) unsafe fn ns_string(s: *mut AnyObject) -> Option<String> {
     unsafe {
         if s.is_null() {
             return None;

@@ -17,8 +17,8 @@
 //   desktop_at(x, y)             is the desktop itself under the cursor (not a
 //                                window, taskbar, menu bar or Dock)?
 //   desktop_icon_at(x, y)        is that spot of the desktop one of its icons?
-// and, for "click the pet to jump to its terminal" (jump_windows.rs; Windows
-// only for now, the others answer "no"):
+// and, for "click the pet to jump to its terminal" (jump_windows.rs,
+// jump_macos.rs; on a Mac "window" means the app):
 //   main_button_down()           is the main mouse button down?
 //   front_window()               the window in front (0: none)
 //   window_of_peer(port, hint)   the window a report to our endpoint came from
@@ -51,10 +51,15 @@ mod saver_macos;
 #[cfg(target_os = "macos")]
 pub use self::saver_macos::*;
 
-/// A job's window: its handle and its process (jobs.rs)
+/// A job's window: its handle and its process; on a Mac its app: the process
+/// and a number for its identifier (jobs.rs)
 pub type Home = (isize, u32);
 
-#[cfg(not(windows))]
+#[cfg(target_os = "macos")]
+mod jump_macos;
+#[cfg(target_os = "macos")]
+pub use self::jump_macos::*;
+#[cfg(not(any(windows, target_os = "macos")))]
 mod jump_none {
     pub fn main_button_down() -> bool {
         false
@@ -69,7 +74,7 @@ mod jump_none {
         false
     }
 }
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "macos")))]
 pub use self::jump_none::*;
 
 #[cfg(target_os = "macos")]

@@ -203,6 +203,8 @@ pub fn run() {
             awake::start(app.handle());
             edge::start(app.handle());
             jobs::start(app.handle());
+            #[cfg(target_os = "macos")]
+            petpop::start(app.handle());
             endpoint::start(app.handle());
             connectors::start(app.handle());
             extras::start_rotation(app.handle());

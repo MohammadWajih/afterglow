@@ -119,7 +119,7 @@ pub struct Tells {
 
 /// What the choice comes to. The pet can only speak from a corner
 /// (`pet_in_corner`) and where it can step out (`can_step_out`: Windows
-/// for now); without those the edge does, so a job never goes unsaid.
+/// and macOS); without those the edge does, so a job never goes unsaid.
 pub fn tells_of(tell: &str, pet_in_corner: bool, can_step_out: bool) -> Tells {
     let pet = pet_in_corner && can_step_out;
     match tell {
@@ -133,7 +133,7 @@ pub fn tells_of(tell: &str, pet_in_corner: bool, can_step_out: bool) -> Tells {
 pub fn tells(app: &AppHandle) -> Tells {
     let host = app.state::<Host>();
     let s = host.settings.lock().unwrap();
-    tells_of(&s.jobs.tell, s.deskpet.on, cfg!(windows))
+    tells_of(&s.jobs.tell, s.deskpet.on, crate::petpop::CAN)
 }
 
 #[derive(Serialize, Clone, Copy, PartialEq, Debug)]
@@ -701,7 +701,7 @@ pub fn jobs_state(app: AppHandle) -> JobsState {
         Tells { pet: true, edge: false } => "pet",
         _ => "edge",
     };
-    JobsState { jobs, claude: crate::claude::status(), agents: crate::agents::rows(), tell, steps_out: cfg!(windows) }
+    JobsState { jobs, claude: crate::claude::status(), agents: crate::agents::rows(), tell, steps_out: crate::petpop::CAN }
 }
 
 #[tauri::command]

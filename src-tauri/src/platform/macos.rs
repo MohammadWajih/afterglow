@@ -344,6 +344,26 @@ fn notch_of(d: &CGRect, screens: &[(CGRect, CGRect, f64)]) -> f64 {
     screens.iter().find(|(f, _, _)| (f.origin.x - d.origin.x).abs() < 1.0 && (f.origin.y - d.origin.y).abs() < 1.0).map_or(0.0, |s| s.2)
 }
 
+/// Start again without the allocator's cache of large blocks, once, before
+/// anything else runs. A still of the wallpaper for the system (syswall.rs),
+/// a preview or a wallpaper being made each take pictures the size of the
+/// screen (38 MB on a Retina MacBook). Freed, macOS's allocator keeps such
+/// blocks for the next one, and they go on counting as AfterGlow's memory:
+/// 40 MB from the start, 150 MB more after a few wallpapers. Asking it to
+/// give them back (malloc_zone_pressure_relief) does nothing for these; its
+/// MallocLargeCache=0 does, and is only read when a process starts. Same
+/// process id, same arguments; if it can't be done, AfterGlow runs as it is.
+pub fn without_large_block_cache() {
+    use std::os::unix::process::CommandExt;
+    const KEY: &str = "MallocLargeCache";
+    if std::env::var_os(KEY).is_some() {
+        return;
+    }
+    let Ok(exe) = std::env::current_exe() else { return };
+    // only comes back if it failed
+    let _ = std::process::Command::new(exe).args(std::env::args_os().skip(1)).env(KEY, "0").exec();
+}
+
 /// Call `f` each time another Space comes in front: a desktop, or an app's
 /// full screen (a swipe, Control + arrow, Mission Control, a window going in
 /// or out of full screen). macOS says so itself

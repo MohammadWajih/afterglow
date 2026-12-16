@@ -168,11 +168,12 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
       if (e2 > 1.6) {
         continue;
       }
-      let wt = exp(-e2 * 1.6) * L.z;
+      // one even strength over the whole patch, softening only at its rim
+      let wt = (1.0 - smoothstep(0.45, 1.0, e2)) * L.z;
       let crest = smoothstep(0.15, 0.9, hs / HRMS) * wt;
       let lc = u.x[25 + j].rgb;
       if (crest > 0.02) {
-        lampG = max(lampG, crest * 2.1);
+        lampG = max(lampG, crest * LAMP);
         lampCol = lc;
         hasCol = true;
         lampWash += crest * 0.16;

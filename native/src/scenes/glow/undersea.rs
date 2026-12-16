@@ -36,6 +36,7 @@ pub(super) const REACH: f32 = 12.0; // how far they look, water units
 pub(super) const HRMS: f32 = 0.2; // the swells' typical height, to find their crests
 pub(super) const GLX: f32 = 0.12; // a waiting app's band: half-width and half-height, shares of the height
 pub(super) const GLY: f32 = 0.03;
+pub(super) const LAMP: f32 = 1.2; // a lit crest's light in a band (2.1 drew '#' in the middle)
 /// The shafts' brightest, typically. The mock scaled the shafts by the
 /// brightest on screen each frame (0.39 to 0.69, half the time over 0.48);
 /// a graphics card can't cheaply find that, so this fixed value stands in.
@@ -73,6 +74,7 @@ fn consts() -> String {
         f("HRMS", HRMS),
         f("GLX", GLX),
         f("GLY", GLY),
+        f("LAMP", LAMP),
         f("AREF", AREF),
         f("FLARE", FLARE),
         f("POINT", POINT),

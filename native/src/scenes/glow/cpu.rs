@@ -793,11 +793,12 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
             if e2 > 1.6 {
                 continue;
             }
-            let wt = (-e2 * 1.6).exp() * l[2];
+            // one even strength over the whole patch, softening only at its rim
+            let wt = (1.0 - smooth(0.45, 1.0, e2)) * l[2];
             let crest = smooth(0.15, 0.9, hs / us::HRMS) * wt;
             let lc = rgb(x[25 + j]);
             if crest > 0.02 {
-                lamp_g = lamp_g.max(crest * 2.1);
+                lamp_g = lamp_g.max(crest * us::LAMP);
                 lamp_col = Some(lc);
                 lamp_wash += crest * 0.16;
             }

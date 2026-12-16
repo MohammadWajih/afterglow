@@ -34,7 +34,7 @@ pub(super) const FOC: f32 = 0.6; // how strongly a curve of the surface focuses 
 pub(super) const STEPS: i32 = 26; // steps along each ray for the shafts
 pub(super) const REACH: f32 = 12.0; // how far they look, water units
 pub(super) const BEAMR: f32 = 0.06; // a waiting app's beam: how wide a place on the surface it comes in through (squared, in the surface's units)
-pub(super) const BEAM: f32 = 6.0; // how bright a beam is, next to the shafts' 1.6
+pub(super) const BEAM: f32 = 2.5; // how bright a beam is (6 was too bright on the owner's desk)
 /// The shafts' brightest, typically. The mock scaled the shafts by the
 /// brightest on screen each frame (0.39 to 0.69, half the time over 0.48);
 /// a graphics card can't cheaply find that, so this fixed value stands in.

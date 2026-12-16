@@ -330,7 +330,9 @@ mod imp {
                     Err(TryRecvError::Disconnected) => return End::Failed("the drawing half crashed".into()),
                 }
             }
-            if input.look() {
+            // the drawing half gone quiet: its hooks may still be taking the keys
+            let quiet = ready && beat.elapsed() > SILENT;
+            if input.look(quiet) {
                 touched.get_or_insert_with(Instant::now);
             }
             if touched.is_some_and(|t| t.elapsed() > PATIENCE) {
@@ -355,20 +357,26 @@ mod imp {
     struct Input {
         started: Instant,
         tries: cover::Tries,
+        last: Option<u32>,
     }
 
     impl Input {
         fn new(started: Instant) -> Input {
             pressed(); // (forget what was pressed before)
-            Input { started, tries: cover::Tries::default() }
+            Input { started, tries: cover::Tries::default(), last: None }
         }
 
-        fn look(&mut self) -> bool {
+        /// `quiet`: the drawing half has stopped answering. Its key hook may
+        /// still be taking the keys (so `pressed` never sees them), and nobody
+        /// else will end it: then any input at all is you.
+        fn look(&mut self, quiet: bool) -> bool {
             let secs = self.started.elapsed().as_secs_f64();
             let down = pressed() && cover::counts(secs);
             let (last, at) = crate::platform::last_input();
+            let before = self.last.replace(last);
+            let any = quiet && cover::counts(secs) && before.is_some_and(|b| b != last);
             // a mouse move only counts here when it goes on (keys-only may be on)
-            self.tries.look(last, at, secs, false) || down
+            self.tries.look(last, at, secs, false) || down || any
         }
     }
 

@@ -41,6 +41,15 @@ pub use self::jump_windows::*;
 mod media_windows;
 #[cfg(windows)]
 pub use self::media_windows::*;
+// the screensaver (screensaver.rs): lock, calls, the screen held on, Windows' setting
+#[cfg(windows)]
+mod saver_windows;
+#[cfg(windows)]
+pub use self::saver_windows::*;
+#[cfg(target_os = "macos")]
+mod saver_macos;
+#[cfg(target_os = "macos")]
+pub use self::saver_macos::*;
 
 /// A job's window: its handle and its process (jobs.rs)
 pub type Home = (isize, u32);
@@ -122,6 +131,30 @@ mod other {
     }
     pub fn media_toggle(_: &str) -> Result<(), String> {
         Err("not supported on this OS yet".into())
+    }
+    pub fn lock_screen() -> bool {
+        false
+    }
+    pub fn mic_or_camera_in_use() -> bool {
+        false
+    }
+    pub fn screen_held_on() -> bool {
+        false
+    }
+    pub fn hold_screen(_on: bool) {}
+    pub fn screen_off() {}
+    pub fn system_saver_running() -> bool {
+        false
+    }
+    pub fn session_locked() -> bool {
+        false
+    }
+    pub fn end_and_start_again() {}
+    pub fn system_saver_minutes() -> Option<u32> {
+        None
+    }
+    pub fn policy_sets_saver() -> bool {
+        false
     }
 }
 #[cfg(not(any(windows, target_os = "macos")))]

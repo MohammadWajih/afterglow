@@ -49,6 +49,9 @@ mod jobs;
 mod nowplaying;
 mod platform;
 mod previews;
+mod screensaver;
+/// AfterGlow.scr: Windows' screensaver (main.rs asks it first)
+pub mod scr;
 mod settings;
 mod shortcuts;
 mod syswall;
@@ -57,16 +60,25 @@ mod tray;
 mod updates;
 mod winstate;
 
+/// tauri.conf.json, as built in (AfterGlow.scr reads its identifier too)
+pub(crate) fn context() -> tauri::Context<tauri::Wry> {
+    tauri::generate_context!()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let context = tauri::generate_context!();
+    let context = context();
     logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(tray::app_menu);
+    builder
         // A second launch just opens the settings window of the running one,
         // instead of stacking a second set of wallpapers
         // (not at once: this can arrive while the first one is still starting)
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            tray::show_settings_soon(app, "");
+        .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+            // AfterGlow.scr /c asks for Settings → screensaver
+            tray::show_settings_soon(app, &scr::page_asked(&args).unwrap_or_default());
         }))
         .plugin(tauri_plugin_autostart::init(
             tauri_plugin_autostart::MacosLauncher::LaunchAgent,
@@ -89,6 +101,11 @@ pub fn run() {
         // what the Settings window and the wallpapers call
         .invoke_handler(tauri::generate_handler![
             settings::get_settings,
+            screensaver::screensaver_state,
+            screensaver::set_screensaver,
+            screensaver::start_screensaver,
+            screensaver::open_system_saver_settings,
+            screensaver::open_power_settings,
             settings::set_wallpaper,
             settings::set_favourite,
             settings::set_fps,
@@ -145,6 +162,11 @@ pub fn run() {
             previews::corners_state,
             previews::corners_arrange,
             previews::corners_frame,
+            previews::saver_still,
+            previews::saver_live,
+            previews::saver_is,
+            previews::saver_frame,
+            previews::saver_places,
             previews::wall_live,
             previews::wall_react,
             previews::wall_frame,
@@ -192,10 +214,15 @@ pub fn run() {
             calendar::start(app.handle());
             updates::start(app.handle());
             shortcuts::start(app.handle());
+            // Windows' screensaver setting as it should be; then our own timer
+            screensaver::sync_windows(app.handle(), false);
+            screensaver::start_loop(app.handle());
             tray::repoint_autostart(app.handle());
             // the first start after installing: Settings opens on the setup
             if !tauri::Manager::state::<host::Host>(app).settings.lock().unwrap().setup_done {
                 tray::show_settings_on(app.handle(), "welcome");
+            } else if let Some(page) = scr::page_asked(&std::env::args().collect::<Vec<_>>()) {
+                tray::show_settings_on(app.handle(), &page);
             }
             tray::READY.store(true, std::sync::atomic::Ordering::SeqCst);
             Ok(())
@@ -207,6 +234,11 @@ pub fn run() {
             // rebuilt) never quits AfterGlow; only Quit in the tray does
             // (that one comes with an exit code)
             tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            // macOS: opened again while it runs (Applications, Spotlight, the
+            // Dock). No second launch comes of that, as on Windows: the one
+            // running is told, and opens Settings just the same
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => tray::show_settings_soon(app, ""),
             // Leave the normal desktop wallpaper behind when quitting
             tauri::RunEvent::Exit => {
                 crate::alog!("afterglow: exiting");

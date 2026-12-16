@@ -1,6 +1,6 @@
 [package]
 name = "afterglow"
-version = "0.2.7"
+version = "0.3.0"
 description = "Live ASCII wallpapers that glow when something happens"
 authors = ["Mohammad Wajih"]
 license = "MIT"
@@ -46,6 +46,13 @@ windows = { version = "0.61", features = [
   "Win32_System_Threading",
   "Win32_System_Diagnostics_ToolHelp",
   "Win32_System_Registry",
+  "Win32_System_RemoteDesktop",
+  "Win32_System_StationsAndDesktops",
+  "Win32_System_JobObjects",
+  "Win32_Security",
+  "Win32_UI_HiDpi",
+  "Win32_System_Shutdown",
+  "Win32_Storage_FileSystem",
   "Win32_System_Com",
   "Win32_System_LibraryLoader",
   "Win32_Graphics_Gdi",
@@ -70,6 +77,10 @@ windows = { version = "0.61", features = [
 # macOS: Objective-C messages to NSWindow (desktop level, all Spaces)
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6"
+# the wallpaper store, to show our picture on every Space (platform/macos.rs)
+plist = "1"
+# the block macOS calls when the Space changes (platform/macos.rs on_space_change)
+block2 = "0.6"
 # wallpapers drawn natively (wgpu on Metal): see src/nativewall.rs
 afterglow-native = { path = "../native" }
 

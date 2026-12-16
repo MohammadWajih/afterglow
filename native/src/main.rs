@@ -74,14 +74,21 @@ fn main() {
         Some("--window") => {
             let monitors = vec![Rect { x: 0, y: 0, w: num(1, 1600.0) as u32, h: num(2, 900.0) as u32, scale: 1.0 }];
             let demo = flag("--demo");
-            with_windows(move || show(scene, &opts, monitors, false, seconds, demo))
+            with_windows(move || show(scene, &opts, monitors, false, None, seconds, demo))
         }
         Some("--wallpaper") => {
             let monitors = wall::monitors();
             let demo = flag("--demo");
-            with_windows(move || show(scene, &opts, monitors, true, seconds, demo))
+            with_windows(move || show(scene, &opts, monitors, true, None, seconds, demo))
         }
-        _ => eprintln!("usage: --still out.png [w h t] | --window [w h] | --wallpaper   [--scene name] [--seconds N] [--demo]"),
+        // the screensaver: above everything on every monitor until a key, a click or a move (--keys-only: no move)
+        Some("--cover") => {
+            let monitors = wall::monitors();
+            let demo = flag("--demo");
+            let cover = afterglow_native::cover::Cover { move_wakes: !flag("--keys-only") };
+            with_windows(move || show(scene, &opts, monitors, false, Some(cover), seconds, demo))
+        }
+        _ => eprintln!("usage: --still out.png [w h t] | --window [w h] | --wallpaper | --cover [--keys-only]   [--scene name] [--seconds N] [--demo] [--corners]"),
     }
 }
 
@@ -133,11 +140,11 @@ fn corner_events() -> Vec<(&'static str, serde_json::Value)> {
 }
 
 /// Windows (ordinary or behind the icons) until closed or `seconds` are over.
-fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: bool, seconds: Option<f32>, demo: bool) {
+fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: bool, cover: Option<afterglow_native::cover::Cover>, seconds: Option<f32>, demo: bool) {
     let corners = std::env::args().any(|a| a == "--corners");
     // the walls' thread tells this one which app was seen through a channel
     let (seen_tx, seen_rx) = std::sync::mpsc::channel::<String>();
-    let options = Options { scene: scene.name.into(), opts: opts.clone(), monitors, behind_icons, fps: 20, stats: true };
+    let options = Options { scene: scene.name.into(), opts: opts.clone(), monitors, behind_icons, cover, fps: 20, stats: true };
     let calls = wall::Calls { seen: Box::new(move |source| drop(seen_tx.send(source.to_string()))), state: Box::new(stand_in_state), act: Box::new(|action| { println!("act: {action}"); Ok(action.to_string()) }), toggle: Box::new(|| println!("pause / play")) };
     let walls = Walls::open(options, calls).unwrap_or_else(|e| fail(&e));
     match walls.wait_ready(Duration::from_secs(20)) {
@@ -148,6 +155,13 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
         for (name, value) in corner_events() {
             walls.send(Msg::Event(name.into(), value));
         }
+    }
+    // the screensaver as the app sets it up (screensaver.rs): a big clock, the waiting list under it
+    if cover.is_some() {
+        walls.send(Msg::Event("clock".into(), serde_json::json!({ "on": true, "always": true, "style": "heywajih", "corner": "centre", "size": "large", "colour": "wallpaper", "date": true })));
+        walls.send(Msg::Event("hover".into(), serde_json::json!({ "on": true, "corners": { "centre": "list" }, "list_big": true, "list_lines": 6 })));
+        walls.send(Msg::Event("oled".into(), serde_json::json!({ "on": true, "rest": false })));
+        walls.send(Msg::Event("cover".into(), serde_json::json!({ "on": true, "dim": 0.0 })));
     }
     let start = Instant::now();
     let mut waiting = if demo { demo_apps() } else { Vec::new() };
@@ -173,7 +187,9 @@ fn show(scene: &'static Scene, opts: &Opts, monitors: Vec<Rect>, behind_icons: b
         }
     }
     if let wall::Status::Ended { reason, .. } = walls.status() {
-        if !reason.is_empty() {
+        if reason == afterglow_native::cover::WOKEN {
+            println!("{:.1} s: woken", start.elapsed().as_secs_f32());
+        } else if !reason.is_empty() {
             fail(&reason);
         }
     }

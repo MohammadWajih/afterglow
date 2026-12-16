@@ -1,6 +1,6 @@
 // Settings → general → shortcuts (shortcuts.rs: shortcuts_state,
-// set_shortcut, shortcuts_listen): two optional global shortcuts, pause the
-// wallpaper and mark all as seen. Both start empty. Click a field, then
+// set_shortcut, shortcuts_listen): three optional global shortcuts, pause the
+// wallpaper, mark all as seen and start the screensaver. All start empty. Click a field, then
 // press the keys: they're recorded as modifiers plus one key by its place on
 // the keyboard ("Ctrl+Alt+KeyP") and shown in the words of this computer
 // (Cmd and Option on a Mac). Keys another app already holds are refused and
@@ -12,8 +12,8 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 /** The keys a shortcut may end in (KeyboardEvent.code) */
 const KEY = /^(Key[A-Z]|Digit\d|F([1-9]|1\d|2[0-4])|Arrow(Up|Down|Left|Right)|Numpad\d|Space|Comma|Period|Minus|Equal|Slash|Semicolon|Quote|Backquote|BracketLeft|BracketRight|Backslash|Home|End|PageUp|PageDown|Insert|Delete)$/;
 const MODIFIERS = ["Control", "Alt", "Shift", "Meta", "AltGraph", "OS"];
-const SUGGESTED = { pause: "Ctrl+Alt+KeyP", seen: "Ctrl+Alt+KeyM" };
-const SUGGESTED_MAC = { pause: "Super+Alt+KeyP", seen: "Super+Alt+KeyM" };
+const SUGGESTED = { pause: "Ctrl+Alt+KeyP", seen: "Ctrl+Alt+KeyM", screensaver: "Ctrl+Alt+KeyL" };
+const SUGGESTED_MAC = { pause: "Super+Alt+KeyP", seen: "Super+Alt+KeyM", screensaver: "Super+Alt+KeyL" };
 
 /** What's held down, as shortcuts.rs reads it: "Ctrl+Alt+KeyP" ("" for a modifier alone) */
 export function keysOf(e) {
@@ -38,7 +38,7 @@ export function words(keys, mac) {
 export function startShortcuts({ invoke }) {
   const box = $("#shortcuts");
   const note = $("#shortcuts-note");
-  let state = { pause: { keys: "", active: false }, seen: { keys: "", active: false }, mac: /Mac/.test(navigator.userAgent) };
+  let state = { pause: { keys: "", active: false }, seen: { keys: "", active: false }, screensaver: { keys: "", active: false }, mac: /Mac/.test(navigator.userAgent) };
   let recording = ""; // which shortcut is being recorded
   let held = []; // the modifiers held down while recording
 
@@ -68,7 +68,7 @@ export function startShortcuts({ invoke }) {
       state = (await invoke("shortcuts_state")) ?? state;
     } catch {}
     paint();
-    const back = ["pause", "seen"].filter((w) => state[w].keys && !state[w].active);
+    const back = ["pause", "seen", "screensaver"].filter((w) => state[w].keys && !state[w].active);
     if (back.length && !recording && !note.textContent) say(`${back.map((w) => words(state[w].keys, state.mac)).join(" and ")}: used by another app right now, so not working. Record other keys, or close that app and restart AfterGlow.`);
   }
 
@@ -106,7 +106,7 @@ export function startShortcuts({ invoke }) {
     } catch (e) {
       const shown = words(keys, state.mac);
       if (String(e) === "taken") say(`${shown} is already used by another app: ${kept}.`);
-      else if (String(e) === "same") say(`${shown} is the other shortcut's keys: ${kept}.`);
+      else if (String(e) === "same") say(`${shown} is another shortcut's keys: ${kept}.`);
       else say(`${shown}: ${e}: ${kept}.`);
     }
   }

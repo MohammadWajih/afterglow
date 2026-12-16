@@ -1,17 +1,30 @@
 ### What's new
 
-- **Under the surface**, a new wallpaper: you look up at the sea from below. Light comes through the moving surface, bends at its edge, and falls in shafts that sway with the waves. A thin strip of deep water sits at the bottom. Palettes are times of day: noon, morning, dusk, night (moonlight) and AfterGlow green, and the sun moves with each. A message spreads rings across the surface in the app's colour. Each waiting app is a band of water whose wave crests glow in its colour; rest the cursor on it to mark it seen.
-- **Dashboard**, a new wallpaper: this computer's own numbers as a control panel. It shows gauges for CPU, memory, graphics and video memory, plus temperatures, network and disk, a honeycomb of cores, and charts of the last minutes. An alert panel lists waiting apps and recent messages; rest the cursor on a row to mark it seen. Everything is read on this computer and never leaves it. On a Mac it shows less for now: processor, memory, disk and uptime.
-- **Hover corners hold steady:** on a Mac, the waiting list in a corner no longer flickers on and off while the cursor rests there. An empty list ("nothing waiting") is as easy to stay on as one with entries.
+- **Screensavers.** Step away and your wallpaper fills every monitor, with a big clock in the middle and your waiting apps still lit, so you can see from across the room whether something needs you. A key, a click or a move brings the desktop back. Switch it on in Settings → screensaver (it's off until you do).
+  - **See it before it happens.** Settings → screensaver shows your own screens through the four moments of a screensaver: you step away, the screensaver, the screens off, you're back. Pick a moment to see it and change it.
+  - **Any wallpaper, any clock.** The same wallpaper as your desktop, another one with its own palette and options, or several taking turns; every clock style, size and colour. Drag the clock and the names of what's waiting to where you want them.
+  - **Your password, when you want it.** Every time, only if you've been away for more than 1, 5, 15 or 30 minutes, or never.
+  - **Screens off** after 10 minutes to 2 hours of screensaver, or never. A video, a call or a fullscreen game holds the screensaver back. If your computer turns its screens off before the screensaver would start, Settings says so, with a link to where that's set.
+  - **OLED care.** The clock and the names of what's waiting drift slowly around where you put them, so no pixel stays lit for hours. It starts on if you already use OLED care for your wallpaper.
+  - **On Windows**, AfterGlow is Windows' own screensaver while this is on: Windows starts it and ends it, and it runs even when AfterGlow doesn't (then without your waiting apps). Turning it off, or uninstalling, puts back the screensaver you had. If it ever fails to draw twice in a row, it switches itself off and puts yours back. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
+  - **On a Mac**, AfterGlow is the screensaver: it keeps its own time and locks the Mac when it ends. If Apple's screensaver is set to start sooner, Settings tells you, and AfterGlow steps aside when Apple's starts.
+- **Favourites are a `<3` now** on the wallpaper cards, instead of a star. In the tray menu they're just their names.
+- **The waiting list puts jobs that need you first**, then failed ones, so they're never among the ones cut off by "and 3 more".
+- **Windows:** if AfterGlow starts before the desktop is ready (early at sign-in, or while Explorer restarts), it now waits for it and draws, instead of showing no wallpaper until it was restarted.
+- **Mac:**
+  - Mission Control shows AfterGlow's picture on every desktop, not only the one you're on.
+  - Less memory: pictures AfterGlow has finished with, and closed wallpaper windows, are given back (about 100 MB less after a few wallpaper changes on an M5).
+  - The edge light no longer hangs in mid air for a moment after you swipe to an app's full screen.
+  - Opening AfterGlow again while it's running opens its Settings.
 
-### If 0.2 doesn't suit your PC
+### If this version doesn't suit your PC
 
-0.1.25 stays downloadable and reads the same settings, so going back loses nothing.
+0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
-1. Quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.1.25_x64-setup.exe` (Mac: `AfterGlow_0.1.25_universal.dmg`) from the [0.1.25 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.1.25) and run it over 0.2.7. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.0. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.1.25 will offer 0.2.7 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.0 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

@@ -301,50 +301,40 @@ input[type="color"] {
 .preview img:not([src]) {
   visibility: hidden; /* no broken-image mark while it's being made */
 }
-/* a favourite's star (main.js orderCards): an outline until it's starred,
-   faint until the card is under the cursor */
-button.star,
-button.star:hover:not(:disabled) {
+/* a favourite's <3 (main.js orderCards): faint until the card is under
+   the cursor, lit in the "on" colour once it's a favourite */
+button.fav,
+button.fav:hover:not(:disabled) {
   position: absolute;
   z-index: 2; /* over the live frames */
   top: 6px;
   right: 6px;
-  width: 26px;
-  height: 26px;
-  padding: 4px;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 5px;
   border: 0;
   border-radius: 6px;
   background: color-mix(in srgb, var(--bg) 55%, transparent);
   color: var(--logo-top); /* white in every theme: a preview is always black */
+  font: 700 13px/24px "JetBrains Mono", monospace;
+  font-variant-ligatures: none;
   opacity: 0.45;
   cursor: pointer;
   transition: opacity 0.2s;
 }
-button.star::before,
-button.star::after {
+button.fav::before,
+button.fav::after {
   content: none; /* no [ ] round it */
 }
-button.star svg {
-  display: block;
-  width: 100%;
-  height: 100%;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.6;
-  stroke-linejoin: round;
-}
-.card:hover button.star,
-button.star:focus-visible {
+.card:hover button.fav,
+button.fav:focus-visible {
   opacity: 1;
 }
-button.star[aria-pressed="true"],
-button.star[aria-pressed="true"]:hover:not(:disabled) {
+button.fav[aria-pressed="true"],
+button.fav[aria-pressed="true"]:hover:not(:disabled) {
   opacity: 1;
   color: var(--on);
-}
-button.star[aria-pressed="true"] svg {
-  fill: currentColor;
-  filter: drop-shadow(0 0 4px rgba(var(--lit), 0.6));
+  text-shadow: 0 0 6px rgba(var(--lit), 0.6);
 }
 .body {
   padding: 12px 14px 14px;
@@ -2637,4 +2627,161 @@ p.row-hint {
 .keys-row.held-back .keys-field {
   color: var(--dim);
   text-decoration: line-through;
+}
+
+/* ---- Settings → screensaver (screensaverpage.js) ---- */
+.sv {
+  --line: color-mix(in srgb, var(--dim) 45%, var(--bg));
+  /* on the pictures, which are black in every theme */
+  --pic-on: #33ff99;
+  --pic-text: #d6ded9;
+  --pic-quiet: #a9b3af;
+  --pic-line: #3b423f;
+  max-width: 1180px;
+}
+.sv [hidden] { display: none !important; }
+#ss-status { max-width: 1180px; margin: 8px 0 14px; padding: 8px 14px; }
+#ss-status .sl-act { align-self: center; }
+
+/* the screens: what you would see */
+.sv-screens { display: flex; align-items: flex-end; gap: 14px; --h: clamp(190px, calc(100vh - 496px), 560px); }
+.sv-mon { position: relative; flex: 0 1 auto; min-width: 0; overflow: hidden; background: #000; border: 1px solid var(--line); container-type: inline-size; color: var(--pic-text); user-select: none; }
+.sv-mon img, .sv-mon > canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; }
+.sv img:not([src]) { visibility: hidden; }
+.sv-shade, .sv-black { position: absolute; inset: 0; background: #000; opacity: 0; transition: opacity .5s ease-out; pointer-events: none; }
+.sv-black { transition-duration: .9s; z-index: 3; }
+
+/* your desktop, standing in: two windows and a taskbar */
+.sv-desk { position: absolute; inset: 0; transition: opacity .4s ease-out; pointer-events: none; }
+.sv-desk i { position: absolute; border: 1px solid var(--pic-line); background: #121514; }
+.sv-desk i::before { content: ""; position: absolute; inset: 0 0 auto; height: 2.6cqw; background: #1c211f; }
+.sv-desk i::after {
+  --l: linear-gradient(var(--pic-line) 0 0);
+  content: "";
+  position: absolute;
+  inset: 4.6cqw 3cqw 3cqw;
+  background: var(--l) 0 0 / 62% 1px no-repeat, var(--l) 0 2.4cqw / 88% 1px no-repeat, var(--l) 0 4.8cqw / 74% 1px no-repeat, var(--l) 0 7.2cqw / 91% 1px no-repeat, var(--l) 0 9.6cqw / 45% 1px no-repeat;
+}
+.sv-desk .w1 { left: 9%; top: 12%; width: 46%; height: 56%; }
+.sv-desk .w2 { left: 41%; top: 28%; width: 48%; height: 55%; }
+.sv-desk .bar { left: -1px; right: -1px; bottom: -1px; height: 4.4cqw; }
+.sv-desk .bar::before, .sv-desk .bar::after { content: none; }
+.sv-mon.other .sv-desk .w1 { left: 8%; top: 18%; width: 84%; height: 44%; }
+
+/* the clock and the names: pick them up and put them somewhere else */
+button.sv-piece,
+button.sv-piece:hover:not(:disabled) { position: absolute; z-index: 2; display: block; padding: 0; border: 0; outline: 1px dashed transparent; outline-offset: 4px; background: none; text-align: left; text-shadow: none; color: inherit; cursor: grab; touch-action: none; }
+button.sv-piece:hover:not(:disabled), button.sv-piece.held { outline-color: rgb(255 255 255 / .55); }
+button.sv-piece:focus-visible { outline: 1px solid var(--pic-on); }
+button.sv-piece.held { cursor: grabbing; }
+.sv-piece canvas { display: block; width: 100%; height: 100%; }
+.sv-piece pre, .sv-art pre { margin: 0; line-height: 1.05; font-family: "JetBrains Mono", monospace; font-variant-ligatures: none; font-feature-settings: "liga" 0, "calt" 0; }
+.sv-piece pre { background-clip: text; -webkit-background-clip: text; color: transparent; }
+.sv-piece .faint, .sv-art .faint { opacity: .28; }
+.sv-piece .date { display: block; margin-top: .6em; font-size: max(1.7cqw, 10px); }
+.sv-piece.names { font-size: max(1.75cqw, 10px); line-height: 1.55; white-space: nowrap; }
+.sv-piece.names > span { display: block; }
+.sv-piece.names b { font-weight: 400; }
+.sv-piece.names small { font-size: 1em; opacity: .55; }
+.sv-spot { position: absolute; z-index: 1; width: 22%; height: 23%; border: 1px dashed rgb(255 255 255 / .35); opacity: 0; pointer-events: none; }
+.sv-spot[data-spot^="top"] { top: 3%; }
+.sv-spot[data-spot^="bottom"] { bottom: 3%; }
+.sv-spot[data-spot$="left"] { left: 2%; }
+.sv-spot[data-spot$="right"] { right: 2%; }
+.sv-spot[data-spot="centre"] { left: 39%; top: 38.5%; }
+.sv-screens.moving .sv-spot { opacity: 1; }
+.sv-spot.near { border: 1px solid var(--pic-on); background: color-mix(in srgb, var(--pic-on) 8%, transparent); }
+
+/* Windows' or the Mac's sign-in, standing in */
+.sv-signin { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 1.6cqw; background: rgb(6 9 10 / .78); color: #eef2f0; font: 400 2cqw/1.3 "Segoe UI", system-ui, sans-serif; text-shadow: none; opacity: 0; transition: opacity .4s ease-out; pointer-events: none; }
+.sv-signin .face { width: 10cqw; height: 10cqw; border-radius: 50%; background: #4b5552; }
+.sv-signin .pin { width: 26cqw; padding: .9cqw 1.4cqw; border: 1px solid #8a9490; border-bottom: 2px solid #eef2f0; background: rgb(0 0 0 / .4); color: var(--pic-quiet); }
+.sv-signin small { font-size: max(1.6cqw, 10px); color: var(--pic-quiet); }
+.sv-which { position: absolute; left: 50%; bottom: 3cqw; transform: translateX(-50%); display: flex; gap: 6px; z-index: 5; }
+.sv-which button, .sv-which button:hover:not(:disabled) { padding: 3px 10px; border: 1px solid var(--pic-line); background: rgb(0 0 0 / .8); color: var(--pic-quiet); font-size: 12px; white-space: nowrap; }
+.sv-which button:hover:not(:disabled) { color: #fff; }
+.sv-which button[aria-pressed="true"] { border-color: var(--pic-on); color: #fff; }
+
+/* the line that says what happens, and play */
+.sv-say { display: flex; align-items: baseline; gap: 16px; min-height: 20px; margin: 8px 0 10px; font-size: 13px; color: var(--fg); }
+.sv-say p { flex: 1; margin: 0; max-width: 75ch; }
+.sv-say button { flex: none; margin-left: auto; }
+button.sv-link, button.sv-link:hover:not(:disabled) { padding: 0; border: 0; background: none; color: var(--bright); text-decoration: underline; text-underline-offset: 3px; font-size: inherit; }
+button.sv-link:hover:not(:disabled) { color: var(--on); }
+button.sv-link::before, button.sv-link::after { content: none !important; }
+
+/* the four moments */
+.sv-time { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); }
+.sv-time button { position: relative; display: block; min-width: 0; padding: 7px 12px 8px; border: 0; background: none; text-align: left; color: var(--fg); }
+.sv-time button + button { border-left: 1px solid var(--line); }
+.sv-time button:hover:not(:disabled) { background: var(--ctl-faint); color: var(--bright); }
+.sv-time button[aria-selected="true"] { background: color-mix(in srgb, var(--on) 20%, var(--bg)); box-shadow: inset 0 -2px 0 var(--on); color: var(--bright); }
+.sv-time b { display: block; font-weight: 700; font-size: 13px; }
+.sv-time span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--dim); }
+.sv-time button[aria-selected="true"] span { color: var(--fg); }
+.sv-time .run { position: absolute; left: 0; top: -1px; height: 2px; width: 0; background: var(--on); }
+.sv.playing .sv-time button[aria-selected="true"] .run { animation: sv-run 2.6s linear both; }
+@keyframes sv-run { to { width: 100%; } }
+
+/* one moment's choices */
+.sv-panel { padding-top: 14px; min-height: 104px; }
+.sv-row { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 4px 14px; align-items: center; min-height: 38px; font-size: 13px; }
+.sv-row > .sv-lab, .sv-opt > .sv-lab { color: var(--dim); }
+.sv-row .seg { font-size: 13px; width: fit-content; overflow-y: hidden; }
+.sv-row .seg button { min-height: 30px; }
+.sv-row label { margin-right: 22px; white-space: nowrap; }
+.sv-row small { color: var(--dim); font-size: 12px; white-space: nowrap; }
+.sv-now { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.sv-now img, .sv-now .sv-art { flex: none; width: 54px; height: 30px; object-fit: cover; border: 1px solid var(--line); background: #000; }
+.sv-now b { flex: none; color: var(--bright); font-weight: 400; white-space: nowrap; }
+.sv-art { display: grid; place-items: center; overflow: hidden; color: var(--pic-text); text-shadow: none; }
+.sv-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.sv-two > .sv-row:nth-child(2) { grid-template-columns: 112px minmax(0, 1fr); }
+.sv-hint { margin: 0 0 8px; font-size: 12px; color: var(--dim); max-width: 75ch; }
+.sv-note { margin: 0 0 6px 160px; color: var(--dim); font-size: 12px; }
+.sv-foot { margin: 14px 0 0; font-size: 12px; color: var(--dim); max-width: 80ch; }
+.sv-foot.warn { color: var(--fg); border: 1px solid #ffb340; padding: 8px 12px; }
+
+/* pick a wallpaper, pick a clock: the picture stays, its options beside it, every one below */
+.sv.picking :is(.sv-say, .sv-time) { display: none; }
+.sv.picking .sv-top { position: sticky; top: 0; z-index: 4; display: grid; grid-template-columns: minmax(0, 388px) minmax(0, 1fr); gap: 20px; align-items: start; padding: 8px 0 12px; background: var(--bg); border-bottom: 1px solid var(--line); }
+.sv.picking .sv-screens { --h: 218px; }
+.sv.picking .sv-mon.other { display: none; }
+.sv.picking .sv-panel { padding-top: 10px; }
+.sv-own-top { display: flex; align-items: baseline; gap: 12px; margin-bottom: 4px; }
+.sv-own-top b { flex: 1; color: var(--bright); font-size: 15px; }
+.sv-opt { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 4px 0; font-size: 12px; }
+.sv-pills { display: flex; flex-wrap: wrap; gap: 5px; }
+.sv-pills button { padding: 2px 9px; border: 1px solid var(--line); background: none; color: var(--fg); font-size: 12px; white-space: nowrap; }
+.sv-pills button:hover:not(:disabled) { background: var(--ctl-faint); color: var(--bright); border-color: var(--fg); }
+.sv-pills button[aria-pressed="true"] { background: color-mix(in srgb, var(--on) 20%, var(--bg)); border-color: var(--on); color: var(--bright); }
+.sv-opt input[type="color"] { width: 44px; height: 24px; padding: 0; border: 1px solid var(--line); background: none; }
+.seg.sv-tabs { width: fit-content; max-width: 100%; margin: 8px 0 10px; font-size: 12px; overflow-y: hidden; }
+.sv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(112px, 1fr)); gap: 8px; }
+.sv-cell { position: relative; min-width: 0; }
+button.sv-tile, button.sv-tile:hover:not(:disabled) { display: block; width: 100%; min-width: 0; padding: 0; border: 1px solid var(--line); background: none; text-align: left; color: var(--fg); }
+button.sv-tile:hover:not(:disabled) { border-color: var(--fg); color: var(--bright); }
+button.sv-tile[aria-pressed="true"] { border-color: var(--on); box-shadow: 0 0 0 1px var(--on); color: var(--bright); }
+button.sv-tile.open .sv-name { background: color-mix(in srgb, var(--on) 20%, var(--bg)); }
+.sv-tile img, .sv-tile .sv-art { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #000; }
+.sv-tile img { display: block; }
+.sv-tile .sv-art.word { color: var(--pic-quiet); font-size: 12px; }
+.sv-name { display: block; padding: 3px 6px; font-size: 12px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.sv-name i { font-style: normal; color: var(--on); }
+button.sv-tick, button.sv-tick:hover:not(:disabled) { position: absolute; top: 3px; right: 3px; padding: 1px 4px; border: 0; background: rgb(0 0 0 / .7); color: var(--pic-quiet); font-size: 12px; white-space: pre; }
+button.sv-tick[aria-pressed="true"] { color: var(--pic-on); }
+button.sv-tick:hover:not(:disabled) { color: #fff; }
+
+@media (max-width: 760px) {
+  .sv-time { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sv-time button:nth-child(3) { border-left: 0; }
+  .sv-time button:nth-child(n + 3) { border-top: 1px solid var(--line); }
+  .sv.picking .sv-top { position: static; grid-template-columns: minmax(0, 1fr); }
+  .sv-two { grid-template-columns: minmax(0, 1fr); }
+  .sv-row, .sv-two > .sv-row:nth-child(2) { grid-template-columns: minmax(0, 1fr); padding: 6px 0; }
+  .sv-row small { display: none; }
+  .sv-note { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sv *, .sv *::before { transition: none !important; animation: none !important; }
 }

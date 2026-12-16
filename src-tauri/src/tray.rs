@@ -1,7 +1,7 @@
 // The tray (Windows) / menu bar (macOS) icon and its menu:
 //   0.1.2 is ready: restart to update   (only while an update waits, updates.rs)
-//   ★ favourites       the starred wallpapers (Settings → wallpaper), one
-//                      click each; not there when nothing is starred
+//   favourites         the favourite wallpapers by name (Settings → wallpaper),
+//                      one click each, a line under them; not there when none
 //   Wallpaper ▸        every wallpaper (one ticked), and Rotate wallpapers
 //   Try a signal ▸     the simulator (development builds only)
 //   Pause ▸            pause now (stop every wallpaper, no CPU, until unticked),
@@ -37,7 +37,7 @@ const TRAY_ID: &str = "afterglow";
 #[derive(Default)]
 pub struct TrayItems {
     walls: Mutex<Vec<(String, CheckMenuItem<Wry>)>>,
-    /// The starred wallpapers' lines above Wallpaper ▸ (show_favourites)
+    /// The favourite wallpapers' lines above Wallpaper ▸ (show_favourites)
     favourites: Mutex<Option<Favourites>>,
     awake: Mutex<Vec<(&'static str, CheckMenuItem<Wry>)>>,
     rotate: Mutex<Option<CheckMenuItem<Wry>>>,
@@ -189,10 +189,11 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
     if crate::platform::has_battery() {
         pause_menu.append(&battery)?;
     }
+    let saver = MenuItem::with_id(app, "screensaver", "Start screensaver", true, None::<&str>)?;
     let open_settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit AfterGlow", true, None::<&str>)?;
     let status = MenuItem::with_id(app, "status", status_text(app), false, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &PredefinedMenuItem::separator(app)?, &wallpaper_menu, &pause_menu, &awake_menu, &saver, &PredefinedMenuItem::separator(app)?, &open_settings, &quit])?;
     if cfg!(debug_assertions) {
         menu.insert(&try_menu, 3)?;
     }
@@ -285,6 +286,18 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
             crate::updates::MENU_ID => crate::updates::install(app),
             "settings" => show_settings(app),
+            // Cmd+Q in Settings (app_menu)
+            #[cfg(target_os = "macos")]
+            CLOSE_ID => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
+            "screensaver" => {
+                if let Err(e) = crate::screensaver::start(app, crate::screensaver::By::Hand) {
+                    crate::alog!("afterglow: screensaver didn't start: {e}");
+                }
+            }
             "quit" => {
                 crate::alog!("afterglow: quit from the tray");
                 app.exit(0)
@@ -338,7 +351,7 @@ pub fn set_colour(app: &AppHandle, colour: Option<[u8; 3]>) {
     });
 }
 
-/// The starred wallpapers as lines of the menu, the showing one ticked. The
+/// The favourite wallpapers as lines of the menu (just their names), the showing one ticked. The
 /// lines are only made again when the list itself changed.
 fn show_favourites(app: &AppHandle, f: &mut Favourites, s: &Settings) -> tauri::Result<()> {
     let want: Vec<(&str, &str)> = s.favourites.iter().filter_map(|id| WALLPAPERS.iter().find(|(w, _)| w == id).copied()).collect();
@@ -352,7 +365,7 @@ fn show_favourites(app: &AppHandle, f: &mut Favourites, s: &Settings) -> tauri::
         // where Wallpaper ▸ is now (an update's line may sit above it)
         let at = f.menu.items()?.iter().position(|item| item.id() == f.before.id()).unwrap_or(0);
         for (i, (id, name)) in want.iter().enumerate() {
-            let line = CheckMenuItem::with_id(app, format!("fav:{id}"), format!("★ {name}"), true, false, None::<&str>)?;
+            let line = CheckMenuItem::with_id(app, format!("fav:{id}"), *name, true, false, None::<&str>)?;
             f.menu.insert(&line, at + i)?;
             f.lines.push((id.to_string(), line));
         }
@@ -484,6 +497,26 @@ pub fn repoint_autostart(app: &AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
+const CLOSE_ID: &str = "close-settings";
+
+/// macOS: the menu whose shortcuts Settings answers to (it is never seen:
+/// AfterGlow has no Dock icon). Tauri's own, but Cmd+Q closes Settings: in it
+/// was Quit, and the wallpaper went too when someone only meant the window.
+/// AfterGlow itself quits from its menu bar icon.
+#[cfg(target_os = "macos")]
+pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    if let Some(tauri::menu::MenuItemKind::Submenu(first)) = menu.items()?.first() {
+        // (Quit is its last item)
+        if let Some(last) = first.items()?.len().checked_sub(1) {
+            first.remove_at(last)?;
+        }
+        first.append(&MenuItem::with_id(app, CLOSE_ID, "Close Settings", true, Some("Cmd+Q"))?)?;
+    }
+    Ok(menu)
+}
+
 /// Opens the Settings window. It only exists while open: created here and
 /// destroyed when closed, so it costs no memory the rest of the time
 /// (a hidden webview still holds ~100 MB).
@@ -520,6 +553,9 @@ pub fn show_settings_soon(app: &AppHandle, page: &str) {
 /// Open Settings on a page ("" = where it would open anyway). The first start
 /// after installing opens it on "welcome", the first-run setup.
 pub fn show_settings_on(app: &AppHandle, page: &str) {
+    // hidden with Cmd+H, its windows stay hidden until the app is shown again
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();

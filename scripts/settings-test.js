@@ -11,7 +11,7 @@ import { existsSync } from "node:fs";
 import { createServer } from "vite";
 import puppeteer from "puppeteer-core";
 
-const PAGES = ["wallpaper", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general", "welcome"];
+const PAGES = ["wallpaper", "screensaver", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general", "welcome"];
 
 function findBrowser() {
   const candidates = [
@@ -32,6 +32,105 @@ function findBrowser() {
 
 /** Disabled, or under something switched off (pointer-events: none) */
 const locked = (x) => x.disabled || getComputedStyle(x).pointerEvents === "none";
+
+/** Settings → screensaver: every choice of every moment and of both pickers */
+async function screensaver(page, settle) {
+  const here = "screensaver";
+  const prefs = () => page.evaluate(() => JSON.parse(localStorage.getItem("afterglow:settings") ?? "{}").screensaver ?? {});
+  await page.click("#ss-act");
+  if ((await page.$eval("#ss-act", (x) => x.getAttribute("aria-checked"))) !== "true") fail(`${here}: the switch didn't take`);
+  // the page draws its choices again after each click: find each one anew
+  const every = async (where, sel) => {
+    const what = await page.$$eval(sel, (all) => all.filter((x) => x.offsetParent).map((x) => Object.entries(x.dataset).filter(([k]) => k !== "cmd").map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${v}"]`).join("")));
+    if (!what.length) fail(`${here}: nothing to choose in ${where}`);
+    for (const key of what) {
+      const b = await page.$(`#page-screensaver button${key}`);
+      if (!b) continue; // it belonged to another choice (fill, when a colour of your own is picked)
+      await b.evaluate((x) => x.click());
+      await settle(15);
+      if ((await page.$eval(`#page-screensaver button${key}`, (x) => x.getAttribute("aria-pressed")).catch(() => "gone")) !== "true") fail(`${here}: ${where} ${key} didn't take when clicked`);
+    }
+  };
+  for (const at of ["away", "saver", "off", "back"]) {
+    await page.click(`#sv [data-at="${at}"]`);
+    await every(at, "#sv-choices .seg button");
+    for (const name of at === "saver" ? ["lights", "names", "oled"] : []) {
+      for (let i = 0; i < 2; i++) {
+        const was = await page.$eval(`#sv [name="${name}"]`, (x) => x.checked);
+        await page.click(`#sv [name="${name}"]`);
+        await settle(50);
+        if ((await page.$eval(`#sv [name="${name}"]`, (x) => x.checked)) === was) fail(`${here}: the ${name} checkbox didn't change`);
+      }
+    }
+  }
+  // a Mac that turns its screen off first: said only when it matters
+  {
+    const said = await page.evaluate(async () => {
+      const { neverSeen, locksSooner } = await import("/src/screensaverpage.js");
+      const p = { after: 5, lock: true, lock_after: 5, then: "sleep" };
+      return {
+        battery: neverSeen(p, [2, 10])?.join(" "),
+        both: neverSeen({ ...p, after: 10 }, [2, 10])?.join(" "),
+        neither: neverSeen({ ...p, after: 1 }, [2, 10]) ?? neverSeen(p, [null, null]),
+        lock: locksSooner(p, [null, 9]),
+        fine: locksSooner(p, [null, 10]) + locksSooner({ ...p, lock_after: 0 }, [2, 2]) + locksSooner({ ...p, lock: false }, [2, 2]) + locksSooner({ ...p, then: "keep" }, [null, 9]),
+      };
+    });
+    if (!said.battery?.startsWith("You won't see it on battery.") || !said.both?.includes("2 min on battery and 10 min on power") || !said.lock.includes("9 min on power") || said.neither || said.fine) fail(`${here}: the screen going off first: ${JSON.stringify(said)}`);
+  }
+  // Windows' power plan the same, in its own words
+  {
+    const said = await page.evaluate(async () => {
+      const { neverSeen } = await import("/src/screensaverpage.js");
+      const p = { after: 10, lock: true, lock_after: 15, then: "sleep" };
+      return { desk: neverSeen(p, [null, 10], false)?.join(" "), laptop: neverSeen(p, [5, 15], false)?.join(" "), later: neverSeen(p, [null, 15], false) };
+    });
+    if (said.desk !== "You won't see it. Windows turns the screen off after 10 min plugged in, and the screensaver starts after 10 min." || !said.laptop?.startsWith("You won't see it on battery. Windows turns the screen off after 5 min on battery") || said.later) fail(`${here}: Windows turning the screen off first: ${JSON.stringify(said)}`);
+  }
+  // OLED care on and the screens never off: the screens-off moment says so
+  {
+    await page.click('#sv [data-at="saver"]');
+    if (!(await page.$eval('#sv [name="oled"]', (x) => x.checked))) await page.click('#sv [name="oled"]');
+    await page.click('#sv [data-at="off"]');
+    await page.click('#sv [data-set="off"][data-v="0"]');
+    await settle(50);
+    if (!(await page.$eval("#sv-choices", (x) => x.textContent.includes("best care")))) fail("screensaver: OLED care on and the screens never off, but no note says off is the best care");
+    await page.click('#sv [data-set="off"][data-v="30"]');
+    await page.click('#sv [data-at="saver"]');
+    await page.click('#sv [name="oled"]');
+  }
+  // the clock: every style, and every option
+  await page.click('#sv [data-at="saver"]');
+  await page.click('#sv [data-pick="clock"]');
+  await every("the clocks", ".sv-tile[data-clock]");
+  await every("the clock's options", "#sv-own .sv-pills button");
+  await page.click('#sv-own [data-pick=""]');
+  // the wallpapers: one, then every option of each; then taking turns
+  await page.click('#sv [data-pick="wall"]');
+  await page.click('#sv [data-set="show"][data-v="one"]');
+  const walls = await page.$$eval("#sv .sv-tile[data-wall]", (all) => all.map((x) => x.dataset.wall));
+  if (walls.length < 30) fail(`${here}: only ${walls.length} wallpapers to pick from`);
+  for (const id of walls) {
+    await page.$eval(`#sv .sv-tile[data-wall="${id}"]`, (x) => x.click());
+    if ((await prefs()).wallpaper !== id) fail(`${here}: ${id} wasn't picked`);
+    if (await page.$("#sv-own .sv-pills button")) await every(id, "#sv-own .sv-pills button");
+  }
+  await page.click('#sv [data-set="show"][data-v="turns"]');
+  const before = (await prefs()).turns.length;
+  await page.$eval('#sv .sv-tick[aria-pressed="false"]', (x) => x.click());
+  if ((await prefs()).turns.length !== before + 1) fail(`${here}: a wallpaper wasn't added to the turns`);
+  await every("taking turns", '#sv-choices [data-set="turn_minutes"]');
+  await page.keyboard.press("Escape");
+  // the clock moves with the arrow keys, and swaps with what's in its corner
+  await page.focus("#sv-names");
+  await page.keyboard.press("ArrowRight");
+  const p = await prefs();
+  await page.focus("#sv-clock");
+  for (const key of ["Home", "ArrowUp", "ArrowLeft"]) await page.keyboard.press(key);
+  const q = await prefs();
+  if (p.list_at === q.clock_at && q.list_at === q.clock_at) fail(`${here}: the clock and the names are both in ${q.clock_at}`);
+  if (q.clock_at !== "top-left") fail(`${here}: the arrow keys left the clock at ${q.clock_at}`);
+}
 
 const failures = [];
 const fail = (what) => {
@@ -86,6 +185,13 @@ try {
     if (name === "edge" && (await page.$eval("#edge-act", (x) => x.getAttribute("aria-checked"))) !== "true") {
       await page.click("#edge-act");
       await settle(200);
+    }
+
+    // the screensaver shows one moment's choices at a time
+    if (name === "screensaver") {
+      await screensaver(page, settle);
+      takeErrors(`${name} (clicking)`);
+      continue;
     }
 
     // every choice on the page: click each option, it must show as picked

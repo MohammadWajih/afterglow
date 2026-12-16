@@ -149,6 +149,10 @@ pub struct ClockCfg {
     pub fill: String,
     pub size: String,
     pub hours: String,
+    /// the day and date under the time
+    pub date: bool,
+    /// a soft dark patch behind it (the screensaver: it stands on any wallpaper)
+    pub haze: bool,
 }
 
 /// Settings → corners (hover.rs Hover)
@@ -164,6 +168,12 @@ pub struct HoverCfg {
     pub fade: bool,
     pub haze: String,
     pub unlit: String,
+    /// the waiting list's lines say how long ago
+    pub list_ago: bool,
+    /// the waiting list says how many from each app
+    pub list_count: bool,
+    /// the waiting list big enough to read from across the room (the screensaver's)
+    pub list_big: bool,
 }
 
 /// Settings → now playing (nowplaying.rs Prefs)
@@ -196,6 +206,12 @@ pub struct Shared {
     pub tint: String,
     pub oled: bool,
     pub rest: bool,
+    /// the screensaver: how much darker everything is (0 = not at all)
+    pub dim: f32,
+    /// the screensaver: monitors kept black (its "main only")
+    pub blank: Vec<bool>,
+    /// the screensaver's OLED care: the clock and the list wander round their place
+    pub drift: bool,
 }
 
 impl Shared {
@@ -207,6 +223,16 @@ impl Shared {
     pub fn wall_colours(&self, hue: Option<usize>) -> [Rgb; 2] {
         let pair = hue.filter(|_| self.wall == "big-jellyfish").and_then(|h| crate::wallcolours::jelly_hue(&self.tint, h)).unwrap_or_else(|| crate::wallcolours::wall_colours(&self.wall, &self.tint));
         pair.map(|c| c.map(|v| v as f32))
+    }
+}
+
+use layout::drift;
+
+impl Spot {
+    /// How far the screensaver's OLED care has moved what's at `spot`, px
+    fn drift_of(&self, spot: &str, d: f32) -> (f32, f32) {
+        let i = layout::SPOTS.iter().position(|s| *s == spot);
+        i.and_then(|i| self.drifted.get(i)).map_or((0.0, 0.0), |&(x, y)| (x as f32 * d, y as f32 * d))
     }
 }
 
@@ -224,6 +250,8 @@ struct Spot {
     hue: Option<usize>,
     last: f64,
     shift: (i32, i32),
+    /// where the screensaver's OLED care has the clock and the list (whole CSS px, by place)
+    drifted: Vec<(i32, i32)>,
 }
 
 pub struct Overlay {
@@ -240,6 +268,8 @@ pub struct Overlay {
     look_at: f64,
     /// Settings' corners page arranging: every corner's content at once, still
     show_all: bool,
+    /// the screensaver (cover mode): every corner still, and the waiting list kept fresh
+    covering: bool,
     /// The cursor is on a desktop icon: the hover corners don't hear it, so
     /// resting on an icon that sits in a corner never runs the corner
     pub on_icon: bool,
@@ -270,17 +300,20 @@ impl Overlay {
             }
         });
         let shared = Shared {
-            clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into() },
-            hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into() },
+            clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into(), date: true, haze: false },
+            hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into(), list_ago: true, list_count: true, list_big: false },
             music: MusicCfg { on: false, show: "hover".into(), corner: "bottom-right".into(), size: "medium".into(), rest_to_pause: true },
             pet: PetCfg { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into() },
             wall: String::new(),
             tint: String::new(),
             oled: false,
             rest: false,
+            dim: 0.0,
+            blank: Vec::new(),
+            drift: false,
         };
-        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
-        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false, on_icon: false }
+        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0), drifted: Vec::new() }).collect();
+        Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false, covering: false, on_icon: false }
     }
 
     /// Something of the app's changed (the events host.js listens for)
@@ -291,6 +324,8 @@ impl Overlay {
                 let c = &mut s.clock;
                 flag_of(v, "on", &mut c.on);
                 flag_of(v, "always", &mut c.always);
+                flag_of(v, "date", &mut c.date);
+                flag_of(v, "haze", &mut c.haze);
                 for (key, into) in [("style", &mut c.style), ("corner", &mut c.corner), ("colour", &mut c.colour), ("fill", &mut c.fill), ("size", &mut c.size), ("hours", &mut c.hours)] {
                     text_of(v, key, into);
                 }
@@ -305,6 +340,9 @@ impl Overlay {
                 flag_of(v, "list_jobs", &mut h.list_jobs);
                 flag_of(v, "hold_ctrl", &mut h.hold_ctrl);
                 flag_of(v, "fade", &mut h.fade);
+                flag_of(v, "list_ago", &mut h.list_ago);
+                flag_of(v, "list_count", &mut h.list_count);
+                flag_of(v, "list_big", &mut h.list_big);
                 for (key, into) in [("cal_range", &mut h.cal_range), ("cal_warn", &mut h.cal_warn), ("colour", &mut h.colour), ("haze", &mut h.haze), ("unlit", &mut h.unlit)] {
                     text_of(v, key, into);
                 }
@@ -357,6 +395,31 @@ impl Overlay {
                 flag_of(v, "on", &mut s.oled);
                 flag_of(v, "rest", &mut s.rest);
             }
+            // the screensaver (cover mode): its corners are still pictures (no
+            // cursor), how dim it is, and which monitors stay black
+            "cover" => {
+                if let Some(d) = v.get("dim").and_then(|d| d.as_f64()) {
+                    s.dim = (d as f32).clamp(0.0, 0.9);
+                }
+                if let Some(b) = v.get("blank").and_then(|b| b.as_array()) {
+                    s.blank = b.iter().map(|x| x.as_bool().unwrap_or(false)).collect();
+                }
+                flag_of(v, "drift", &mut s.drift);
+                if let Some(on) = v.get("on").and_then(|o| o.as_bool()) {
+                    // new windows over a screen that's black already (put up again
+                    // for other monitors) start black: no flash of the picture
+                    if on && !self.covering {
+                        for (i, sp) in self.spots.iter_mut().enumerate() {
+                            if (s.oled && s.rest) || s.blank.get(i).copied().unwrap_or(false) {
+                                sp.dark = 1.0;
+                            }
+                        }
+                    }
+                    (self.show_all, self.covering) = (on, on);
+                    self.look_at = now;
+                    self.spots.iter_mut().for_each(|sp| sp.corner.configure());
+                }
+            }
             _ => {}
         }
     }
@@ -400,7 +463,7 @@ impl Overlay {
     /// Is there anything to draw or watch for at all? (when not, a wallpaper is drawn straight to the screen)
     pub fn active(&self) -> bool {
         let s = &self.shared;
-        s.oled || s.pet.on || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
+        s.oled || s.dim > 0.0 || s.blank.iter().any(|&b| b) || s.pet.on || (s.hover.on && ((s.clock.on && s.wall != "clock") || s.music.on || !s.hover.corners.is_empty()))
     }
 
     pub fn oled(&self) -> bool {
@@ -446,11 +509,13 @@ impl Overlay {
             let h = &self.shared.hover;
             let marks = h.on && h.corners.values().any(|a| corners::has_mark(a));
             let pet = self.shared.pet.on;
-            if pet || marks {
+            // the screensaver's waiting list is always up: it follows what's waiting
+            let listing = self.covering && h.on && h.corners.values().any(|a| a == "list" || a == "calendar");
+            if pet || marks || listing {
                 let _ = self.ask.send(Ask::State(usize::MAX, 0));
             }
             // DeskPet follows jobs closely while it shows; hidden (show on hover) it can wait, like the marks
-            let close = pet && self.spots.iter().any(|sp| sp.pet.live());
+            let close = (pet && self.spots.iter().any(|sp| sp.pet.live())) || listing;
             self.look_at = now + if close { 1.0 } else { 5.0 };
         }
         self.music.tick(now);
@@ -467,6 +532,19 @@ impl Overlay {
         let mut tools = Tools { gpu, quads: &self.quads, ty: &mut self.ty };
         let mut changed = shift != sp.shift;
         sp.shift = shift;
+        let mut drifted: Vec<(i32, i32)> = if s.drift { layout::SPOTS.iter().map(|spot| drift(spot, view, epoch_ms() / 1000.0)).collect() } else { Vec::new() };
+        // the clock and the list wander apart: where they'd meet, both wander less
+        let at = |spot: &str| layout::SPOTS.iter().position(|x| *x == spot);
+        if let (false, Some(c), Some(l), Some(i), Some(j)) = (drifted.is_empty(), sp.clock.place(), sp.board.place(), at(&s.clock.corner), sp.board.spot().and_then(at)) {
+            if i != j {
+                let k = layout::keep_apart(c, drifted[i], l, drifted[j], view.d, 16.0 * view.d);
+                for n in [i, j] {
+                    drifted[n] = ((drifted[n].0 as f32 * k).round() as i32, (drifted[n].1 as f32 * k).round() as i32);
+                }
+            }
+        }
+        changed |= drifted != sp.drifted;
+        sp.drifted = drifted;
 
         // OLED care's cover: dark while resting, or after a minute paused; lifts as soon as the wallpaper runs
         if paused {
@@ -474,7 +552,8 @@ impl Overlay {
         } else {
             sp.paused_since = None;
         }
-        let dark = s.oled && (s.rest || sp.paused_since.is_some_and(|since| now - since >= DARK_AFTER));
+        let blank = s.blank.get(i).copied().unwrap_or(false);
+        let dark = blank || (s.oled && (s.rest || sp.paused_since.is_some_and(|since| now - since >= DARK_AFTER)));
         changed |= ease(&mut sp.dark, if dark { 1.0 } else { 0.0 }, dt, if dark { 2.0 } else { 0.6 });
 
         let colours = s.wall_colours(sp.hue);
@@ -520,11 +599,17 @@ impl Overlay {
                 items.push(Item { tex: p, x: move_by.0.round(), y: move_by.1.round(), w, h, alpha: 1.0 });
             }
             // (the clock wanders with the picture; the rest stays put, as on the web)
-            sp.clock.items(&mut items, move_by);
+            let by = |spot: &str| sp.drift_of(spot, view.d);
+            // the screensaver's "dim" darkens the wallpaper, not what's on it
+            if self.shared.dim > 0.0 {
+                items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
+            }
+            let c = by(&self.shared.clock.corner);
+            sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
-            sp.board.items(&mut items);
+            sp.board.items(&mut items, by);
         }
         if sp.dark > 0.0 {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
@@ -532,6 +617,12 @@ impl Overlay {
         if picture.is_some() || !items.is_empty() {
             self.quads.draw(gpu, target, w, h, picture.is_some(), &items);
         }
+    }
+
+    /// Where the clock and the waiting list are on monitor `i`, while every
+    /// corner shows at once (the screensaver): x, y, width, height in px
+    pub fn places(&self, i: usize) -> [Option<[f32; 4]>; 2] {
+        self.spots.get(i).map_or([None, None], |sp| [sp.clock.place(), sp.board.place()])
     }
 
     /// A texture the wallpaper can be drawn into, to be laid into frames by `paint`
@@ -571,11 +662,17 @@ impl Overlay {
         let move_by = (sp.shift.0 as f32 * view.d, sp.shift.1 as f32 * view.d);
         if sp.dark < 1.0 {
             // (the clock wanders with the picture; the rest stays put, as on the web)
-            sp.clock.items(&mut items, move_by);
+            let by = |spot: &str| sp.drift_of(spot, view.d);
+            // the screensaver's "dim" darkens the wallpaper, not what's on it
+            if self.shared.dim > 0.0 {
+                items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
+            }
+            let c = by(&self.shared.clock.corner);
+            sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
-            sp.board.items(&mut items);
+            sp.board.items(&mut items, by);
         }
         if sp.dark > 0.0 && sp.dark < 1.0 {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
@@ -720,6 +817,31 @@ mod tests {
         o.on_icon = true;
         rest(&mut o, 19.0, 4.0, corner);
         assert_eq!(heard.lock().unwrap().len(), 1);
+    }
+
+    /// The screensaver put up again while it's black (a monitor came or went)
+    /// is black from its first frame; one that goes black later fades to it.
+    #[test]
+    fn the_screensaver_starts_black_where_the_screen_already_was() {
+        let view = View { w: 640.0, h: 360.0, d: 1.0 };
+        let new = || Overlay::new(None, wgpu::TextureFormat::Rgba8Unorm, 2, Box::new(|| json!({})), Box::new(|_| Ok(String::new())), Box::new(|| {}));
+        let cover = |blank: [bool; 2]| json!({ "on": true, "dim": 0.0, "blank": blank });
+        let mut o = new();
+        o.event("oled", &json!({ "on": true, "rest": true }), 0.0);
+        o.event("cover", &cover([true, true]), 0.0);
+        o.frame(None, 0, view, None, false, true, 0.1);
+        assert_eq!(o.spots[0].dark, 1.0);
+        // the main monitor only: the other one is black from the start
+        let mut o = new();
+        o.event("oled", &json!({ "on": true, "rest": false }), 0.0);
+        o.event("cover", &cover([false, true]), 0.0);
+        assert_eq!((o.spots[0].dark, o.spots[1].dark), (0.0, 1.0));
+        // going black while it runs fades
+        o.frame(None, 0, view, None, false, false, 0.1);
+        o.event("oled", &json!({ "on": true, "rest": true }), 0.2);
+        o.event("cover", &cover([true, true]), 0.2);
+        o.frame(None, 0, view, None, false, false, 0.3);
+        assert!(o.spots[0].dark > 0.0 && o.spots[0].dark < 0.5);
     }
 
     /// The waiting list stays up while the cursor rests in its corner, even

@@ -83,6 +83,7 @@ fn label_for(action: &str, st: &Value) -> Option<&'static str> {
         "pause" => if on("paused") { "play wallpaper" } else { "pause wallpaper" },
         "next" => "next wallpaper",
         "awake" => if on("awake") { "stop keeping awake" } else { "keep awake" },
+        "screensaver" => "screensaver",
         _ => return None,
     })
 }
@@ -184,6 +185,7 @@ fn list_lines(st: &Value, s: &Shared, ink: &Inks) -> Vec<Vec<Piece>> {
                 "needs" => "needs you".to_string(),
                 "done" => "done".to_string(),
                 "failed" => "failed".to_string(),
+                _ if !s.hover.list_count => String::new(),
                 _ => w["count"].as_u64().filter(|n| *n > 0).map_or("new".to_string(), |n| n.to_string()),
             };
             (hex(w["colour"].as_str().unwrap_or("")), cut(w["name"].as_str().unwrap_or(""), 22), what, ago(w["at"].as_f64().unwrap_or(0.0)))
@@ -195,7 +197,7 @@ fn list_lines(st: &Value, s: &Shared, ink: &Inks) -> Vec<Vec<Piece>> {
     for (colour, name, what, when) in &rows {
         let dot = colour.unwrap_or(ink.fg);
         let mut tail = format!("  {what:>what_w$}");
-        if !when.is_empty() {
+        if s.hover.list_ago && !when.is_empty() {
             tail += &format!("  {when:>6}");
         }
         out.push(vec![("•".into(), dot, 1.0, Some((dot, 1.0))), (" ".into(), ink.glow, ink.unlit, None), (format!("{name:<name_w$}"), ink.fg, 1.0, lit), (tail, ink.glow, ink.unlit, None)]);
@@ -681,7 +683,7 @@ impl Corner {
 /// action as its label (the web page's .cn-still)
 #[derive(Default)]
 pub struct Board {
-    shown: Vec<(Placed, Haze, (f32, f32))>,
+    shown: Vec<(Placed, Haze, (f32, f32), String)>,
     key: String,
 }
 
@@ -692,7 +694,8 @@ impl Board {
         let st = state.unwrap_or(&none);
         let (h, ink, d) = (&s.hover, inks(s, wall), view.d);
         let mut parts = Vec::new();
-        for (corner, action) in h.corners.iter().filter(|(c, _)| !s.taken(c)) {
+        // (the middle is the screensaver's: its list sits under the clock there)
+        for (corner, action) in h.corners.iter().filter(|(c, _)| *c == super::layout::CENTRE || !s.taken(c)) {
             let listed = matches!(action.as_str(), "list" | "calendar");
             let pieces = if listed {
                 let lines = if action == "calendar" { calendar_lines(st, s, &ink) } else { list_lines(st, s, &ink) };
@@ -703,7 +706,9 @@ impl Board {
             };
             parts.push((corner.clone(), listed, pieces));
         }
-        let key = format!("{parts:?}{d}{}", h.haze);
+        // the screensaver's list in the middle: under its big clock, when there is one
+        let under = (s.clock.on && s.clock.corner == super::layout::CENTRE) || s.wall == "clock";
+        let key = format!("{parts:?}{d}{}{under}", h.haze);
         if key == self.key {
             return false;
         }
@@ -711,18 +716,35 @@ impl Board {
         self.shown = parts
             .into_iter()
             .map(|(corner, listed, pieces)| {
-                let (px, line) = if listed { (13.0 * d, 19.5 * d) } else { (13.0 * d, 15.6 * d) };
-                let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d, false);
+                // the screensaver's list can be read from across the room,
+                // whatever the size of the screen
+                let big = if listed && h.list_big { LIST_BIG } else { 1.0 };
+                let (px, line) = if listed { (13.0 * d * big, 19.5 * d * big) } else { (13.0 * d, 15.6 * d) };
+                let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d * big, false);
                 let (w, hgt) = (written.w, written.h);
-                let at = (if corner.ends_with("right") { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if corner.starts_with("bottom") { (view.h - EDGE_BOTTOM) * d - hgt } else { EDGE_TOP * d });
+                let at = if corner == super::layout::CENTRE {
+                    (((view.w * d - w) / 2.0).round(), if under { view.h * 0.66 * d } else { (view.h * d - hgt) / 2.0 }.round())
+                } else {
+                    (if corner.ends_with("right") { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if corner.starts_with("bottom") { (view.h - EDGE_BOTTOM) * d - hgt } else { EDGE_TOP * d })
+                };
                 let mut haze = Haze::default();
                 if let Some((alpha, blur)) = haze_of(&h.haze) {
                     haze.fit(t, w, hgt, 28.0 * d, 22.0 * d, 36.0 * d, blur * d, alpha);
                 }
-                (Placed::new(t, written), haze, at)
+                (Placed::new(t, written), haze, at, corner)
             })
             .collect();
         true
+    }
+
+    /// Where the first of them is: x, y, width, height in px
+    pub fn place(&self) -> Option<[f32; 4]> {
+        self.shown.first().map(|(p, _, at, _)| [at.0, at.1, p.w, p.h])
+    }
+
+    /// Where the first of them is ("centre" or a corner)
+    pub fn spot(&self) -> Option<&str> {
+        self.shown.first().map(|x| x.3.as_str())
     }
 
     /// Nothing shown any more. True when something was.
@@ -731,15 +753,23 @@ impl Board {
         !std::mem::take(&mut self.shown).is_empty()
     }
 
-    pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>) {
-        for (pic, haze, at) in &self.shown {
-            items.extend(haze.item(at.0, at.1, pic.w, pic.h, 1.0));
-            items.push(pic.item(at.0, at.1, 1.0));
+    /// `by`: how far each place's things have been moved (the screensaver's OLED care), px
+    pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>, by: impl Fn(&str) -> (f32, f32)) {
+        for (pic, haze, at, corner) in &self.shown {
+            let (dx, dy) = by(corner);
+            let (x, y) = ((at.0 + dx).round(), (at.1 + dy).round());
+            items.extend(haze.item(x, y, pic.w, pic.h, 1.0));
+            items.push(pic.item(x, y, 1.0));
         }
     }
 }
 
 /// The haze setting: black's alpha and its blur, CSS px (none: no patch)
+/// The screensaver's waiting list next to the desktop's: readable from your
+/// chair, the same on every screen (a share of the screen made it 3.4 times
+/// on a 2560 px monitor, bigger than the clock it sits beside)
+const LIST_BIG: f32 = 1.6;
+
 fn haze_of(name: &str) -> Option<(f32, f32)> {
     match name {
         "none" => None,

@@ -13,9 +13,11 @@
 //!   report    what draws the walls now (graphics card or CPU, and why), for Settings
 //!   strips    the edge light's see-through, click-through strip windows (strips.rs
 //!             on Windows, strips_macos.rs on a Mac: the same API)
+//!   cover     cover mode (the screensaver): the walls above everything until input
 //!   mac       (macOS) text by Core Text, the local time for the clocks
 
 pub mod apps;
+pub mod cover;
 pub mod edge;
 pub mod edgejobs;
 pub mod report;

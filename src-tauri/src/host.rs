@@ -211,6 +211,11 @@ fn near_corner(x: f64, y: f64, w: f64, h: f64) -> bool {
     (x < REACH || x >= w - REACH) && (y < REACH || y >= h - REACH)
 }
 
+/// The monitors now, in physical pixels (x, y, w, h, scale): the screensaver's
+pub fn screens_now(app: &AppHandle) -> Vec<(i32, i32, u32, u32, f64)> {
+    current_screens(app).iter().map(|s| (s.x, s.y, s.w, s.h, s.scale)).collect()
+}
+
 fn current_screens(app: &AppHandle) -> Vec<Screen> {
     app.available_monitors()
         .unwrap_or_default()
@@ -467,6 +472,7 @@ pub fn emit_to_walls<S: Serialize>(_app: &AppHandle, event: &str, payload: S) {
         return;
     }
     if let Ok(value) = serde_json::to_value(&payload) {
+        crate::screensaver::forward(_app, event, &value);
         match event {
             "reaction" => crate::nativewall::reaction(&value),
             // the "echo new messages" switch: its payload is just on or off
@@ -497,6 +503,10 @@ fn resting(oled: bool, idle: f64, after: f64) -> bool {
 
 /// OLED care has the screen resting right now
 pub fn resting_now(app: &AppHandle) -> bool {
+    // the screensaver is up: no edge light or desk pet over it either
+    if crate::screensaver::running() {
+        return true;
+    }
     let (oled, minutes) = {
         let host = app.state::<Host>();
         let s = host.settings.lock().unwrap();
@@ -534,7 +544,12 @@ pub fn apply_pause(app: &AppHandle) {
     let rest = resting(oled, platform::idle_seconds(), rest_secs(oled_minutes));
     emit_to_walls(app, "oled", Oled { on: oled, rest });
     // Everything pauses (and why)...
-    let why = if host.user_paused.load(Ordering::Relaxed) {
+    // the screensaver covers every monitor: the walls behind it rest (and
+    // sleep after a while, like covered ones)
+    let saver = crate::screensaver::running();
+    let why = if saver {
+        "screensaver"
+    } else if host.user_paused.load(Ordering::Relaxed) {
         "you"
     } else if rule_fullscreen && !cfg!(target_os = "macos") && platform::fullscreen_app_in_front() {
         // Windows only says "something is fullscreen", not where
@@ -583,7 +598,7 @@ pub fn apply_pause(app: &AppHandle) {
         // every monitor covered by windows or a fullscreen app (not OLED
         // care resting: closed walls would show Windows' own picture there,
         // not its black) long enough: the walls sleep; any of them back: they wake
-        let covered_all = full.iter().zip(&covered_now).all(|(&f, &c)| f || c);
+        let covered_all = saver || full.iter().zip(&covered_now).all(|(&f, &c)| f || c);
         if covered_all {
             let since = *host.unseen_since.lock().unwrap().entry(wall.label.clone()).or_insert_with(std::time::Instant::now);
             if unload_secs() >= 0 && since.elapsed().as_secs() as i64 >= unload_secs() {

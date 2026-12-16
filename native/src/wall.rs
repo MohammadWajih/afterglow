@@ -20,6 +20,7 @@
 //! `AFTERGLOW_FAIL` forces each of those for testing (`forced`).
 
 use crate::apps::{Apps, Reaction, Rest};
+use crate::cover::{self, Cover};
 use crate::cpu::Frame;
 use crate::gpu::Gpu;
 use crate::overlay::{Overlay, View, quads::Tex};
@@ -27,16 +28,17 @@ pub use crate::overlay::Calls;
 use crate::scenes::{self, Look, Opts, Painter, Scene, Target};
 use raw_window_handle::{RawDisplayHandle, RawWindowHandle, Win32WindowHandle, WindowsDisplayHandle};
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1};
-use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, GetDC, ReleaseDC, ScreenToClient, SetDIBitsToDevice};
+use windows::Win32::Graphics::Gdi::{BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLACK_BRUSH, DIB_RGB_COLORS, FillRect, GetDC, GetStockObject, HBRUSH, HDC, ReleaseDC, ScreenToClient, SetDIBitsToDevice};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX};
 use windows::Win32::System::Threading::GetCurrentProcess;
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, PCWSTR, w};
 
@@ -76,6 +78,9 @@ pub struct Options {
     pub monitors: Vec<Rect>,
     /// false: ordinary windows that read the cursor themselves (for trying things)
     pub behind_icons: bool,
+    /// Some: cover mode, the screensaver (cover.rs): above everything on every
+    /// monitor, the cursor hidden, ended by input (`behind_icons` is then ignored)
+    pub cover: Option<Cover>,
     pub fps: u32,
     /// print frame time and memory every 5 s
     pub stats: bool,
@@ -185,6 +190,8 @@ fn refresh_hz() -> f64 {
 ///   layer          the desktop's wallpaper layer (WorkerW) isn't there
 ///   window         a wallpaper window can't be made
 ///   surface        a window can't be drawn into
+///   hooks          the screensaver's keyboard and mouse hooks hear nothing
+///   hang           drawing hangs 3 s in, for two minutes
 ///   panic-start    a wallpaper panics while it's being made
 ///   panic          a wallpaper panics 3 s into drawing
 ///   lost           the graphics device is lost 3 s into drawing (twice in a
@@ -263,12 +270,13 @@ impl Walls {
         let _ = self.tx.send(msg); // the thread is gone: nothing to tell
     }
 
-    /// Close the windows and wait for the thread to end
-    pub fn close(mut self) {
+    /// Close the windows and wait for the thread to end; how it ended
+    pub fn close(mut self) -> Status {
         self.send(Msg::Quit);
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        self.status()
     }
 
     /// Still drawing? (false once an ordinary window was closed)
@@ -314,7 +322,213 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             PostQuitMessage(0);
             return LRESULT(0);
         }
+        // the screensaver's windows are black until their first frame
+        if msg == WM_ERASEBKGND && covering() && GetWindowLongW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 {
+            let mut all = Default::default();
+            let _ = GetClientRect(hwnd, &mut all);
+            FillRect(HDC(wp.0 as *mut _), &all, HBRUSH(GetStockObject(BLACK_BRUSH).0));
+            return LRESULT(1);
+        }
+        // the screensaver hides the cursor over its windows
+        if msg == WM_SETCURSOR && covering() {
+            SetCursor(None);
+            return LRESULT(1);
+        }
         DefWindowProcW(hwnd, msg, wp, lp)
+    }
+}
+
+// ---- cover mode's input (cover.rs) ----
+
+/// How many screensavers are up: none, one, or for a moment two (a new set of
+/// windows goes up for other monitors before the old one comes down; input
+/// then counts for both). While one is, its windows hide the cursor and the
+/// hooks watch input.
+static COVERS: AtomicUsize = AtomicUsize::new(0);
+
+fn covering() -> bool {
+    COVERS.load(Ordering::Relaxed) > 0
+}
+/// Input has ended it
+static WOKEN: AtomicBool = AtomicBool::new(false);
+/// The windows stay up a moment after that (`stay_when_woken`), and since when
+static STAYS: AtomicBool = AtomicBool::new(false);
+static WOKEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
+/// A mouse move far enough ends it too
+static MOVE_WAKES: AtomicBool = AtomicBool::new(true);
+/// When it opened, and where the mouse was once the grace was over
+static OPENED: Mutex<Option<(Instant, Option<(i32, i32)>)>> = Mutex::new(None);
+
+fn since_opened() -> f64 {
+    OPENED.lock().unwrap_or_else(|p| p.into_inner()).as_ref().map_or(0.0, |o| o.0.elapsed().as_secs_f64())
+}
+
+/// Has input ended the screensaver? True at once, also while its drawing hangs
+/// (AfterGlow.scr asks this instead of waiting for the windows to go)
+pub fn woken() -> bool {
+    WOKEN.load(Ordering::Relaxed)
+}
+
+/// The PC is to lock when input ends the screensaver: its windows then stay up
+/// until the app closes them, once it has locked (cover::STAY at most)
+pub fn stay_when_woken(stays: bool) {
+    STAYS.store(stays, Ordering::Relaxed);
+}
+
+/// Input has ended the screensaver, and its windows are to go now
+fn windows_go() -> bool {
+    let since = woken().then(|| WOKEN_AT.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Instant::now).elapsed().as_secs_f64());
+    cover::goes(since, STAYS.load(Ordering::Relaxed))
+}
+
+/// What the app does when input has ended the screensaver but its windows are
+/// still up `cover::STUCK` seconds later (the drawing hangs): whatever it
+/// takes to give the screen back
+static ON_STUCK: Mutex<Option<fn()>> = Mutex::new(None);
+
+pub fn on_stuck(f: fn()) {
+    *ON_STUCK.lock().unwrap_or_else(|p| p.into_inner()) = Some(f);
+}
+
+/// Low-level keyboard and mouse hooks while the screensaver is up: a key or
+/// a click (or a far enough move) ends it, and keys and clicks don't reach
+/// the app underneath (the way Windows' own screensavers take them).
+///
+/// They have a thread of their own, which does nothing else: Windows waits for
+/// the hooks on every key and move, for the whole PC, and silently drops a
+/// hook that keeps it waiting (a slow frame, the graphics device being made).
+/// That thread also looks at `cover::Tries`, for when the hooks hear nothing.
+struct Input {
+    stop: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+/// The input thread's work, until told to stop
+fn watch_input(stop: &AtomicBool, move_wakes: bool) {
+    let mut hooks = Vec::new();
+    unsafe {
+        let module = GetModuleHandleW(None).ok().map(Into::into);
+        // AFTERGLOW_FAIL=hooks: as if Windows had dropped them
+        if !forced("hooks") {
+            hooks.extend(SetWindowsHookExW(WH_KEYBOARD_LL, Some(key_hook), module, 0).ok());
+            hooks.extend(SetWindowsHookExW(WH_MOUSE_LL, Some(mouse_hook), module, 0).ok());
+        }
+        let mut tries = cover::Tries::default();
+        let mut woken: Option<Instant> = None;
+        let mut msg = MSG::default();
+        while !stop.load(Ordering::Relaxed) {
+            // the hooks are called while this waits and looks
+            MsgWaitForMultipleObjects(None, false, 100, QS_ALLINPUT);
+            while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                DispatchMessageW(&msg);
+            }
+            let mut last = LASTINPUTINFO { cbSize: std::mem::size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+            let mut at = POINT::default();
+            if GetLastInputInfo(&mut last).as_bool() && GetCursorPos(&mut at).is_ok() && tries.look(last.dwTime, (at.x, at.y), since_opened(), move_wakes) {
+                WOKEN.store(true, Ordering::Relaxed);
+            }
+            if WOKEN.load(Ordering::Relaxed) {
+                let since = *woken.get_or_insert_with(Instant::now);
+                if since.elapsed().as_secs_f64() > cover::STUCK {
+                    woken = Some(Instant::now());
+                    let f = *ON_STUCK.lock().unwrap_or_else(|p| p.into_inner());
+                    if let Some(f) = f {
+                        f();
+                    }
+                }
+            }
+        }
+        for h in hooks {
+            let _ = UnhookWindowsHookEx(h);
+        }
+    }
+}
+
+impl Input {
+    fn watch(c: Cover) -> Input {
+        MOVE_WAKES.store(c.move_wakes, Ordering::Relaxed);
+        // a second set carries on with the first one's time and input
+        if !covering() {
+            WOKEN.store(false, Ordering::Relaxed);
+            *WOKEN_AT.lock().unwrap_or_else(|p| p.into_inner()) = None;
+            *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), None));
+        }
+        COVERS.fetch_add(1, Ordering::Relaxed);
+        let stop = Arc::new(AtomicBool::new(false));
+        let told = stop.clone();
+        let thread = std::thread::Builder::new().name("afterglow screensaver input".into()).spawn(move || watch_input(&told, c.move_wakes)).ok();
+        Input { stop, thread }
+    }
+}
+
+impl Drop for Input {
+    fn drop(&mut self) {
+        let last = COVERS.fetch_sub(1, Ordering::Relaxed) == 1;
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        if last {
+            *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = None;
+        }
+    }
+}
+
+unsafe extern "system" fn key_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if code >= 0 && covering() && matches!(wp.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN) {
+            if cover::counts(since_opened()) {
+                WOKEN.store(true, Ordering::Relaxed);
+            }
+            return LRESULT(1); // kept from the app underneath (its key-up goes through)
+        }
+        CallNextHookEx(None, code, wp, lp)
+    }
+}
+
+unsafe extern "system" fn mouse_hook(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if code >= 0 && covering() {
+            let counts = cover::counts(since_opened());
+            match wp.0 as u32 {
+                WM_MOUSEMOVE => {
+                    if counts && MOVE_WAKES.load(Ordering::Relaxed) {
+                        let pt = (*(lp.0 as *const MSLLHOOKSTRUCT)).pt;
+                        let mut opened = OPENED.lock().unwrap_or_else(|p| p.into_inner());
+                        if let Some((_, from)) = opened.as_mut() {
+                            let from = *from.get_or_insert((pt.x, pt.y));
+                            if cover::moved_far((from.0 as f64, from.1 as f64), (pt.x as f64, pt.y as f64)) {
+                                WOKEN.store(true, Ordering::Relaxed);
+                            }
+                        }
+                    }
+                }
+                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => {
+                    if counts {
+                        WOKEN.store(true, Ordering::Relaxed);
+                    }
+                    return LRESULT(1);
+                }
+                WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP => return LRESULT(1),
+                _ => {}
+            }
+        }
+        CallNextHookEx(None, code, wp, lp)
+    }
+}
+
+/// Every 2 s the screensaver's windows go back on top (a notification or
+/// another topmost window may have come over them)
+fn keep_on_top(hwnds: impl Iterator<Item = HWND>, now: f64) {
+    thread_local! { static LAST: std::cell::Cell<f64> = const { std::cell::Cell::new(0.0) }; }
+    if now - LAST.with(|l| l.get()) < 2.0 {
+        return;
+    }
+    LAST.with(|l| l.set(now));
+    for hwnd in hwnds {
+        unsafe {
+            let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
     }
 }
 
@@ -429,7 +643,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         let hinstance = GetModuleHandleW(None).map_err(|e| format!("module handle: {e}"))?;
         let class = w!("AfterGlowWall");
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(wndproc), hInstance: hinstance.into(), lpszClassName: class, ..Default::default() });
-        let layer = if options.behind_icons {
+        let layer = if options.behind_icons && options.cover.is_none() {
             let found = if forced("layer") { None } else { wallpaper_layer() };
             Some(found.ok_or("the desktop's wallpaper layer (WorkerW) wasn't found")?)
         } else {
@@ -437,6 +651,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         };
         // the layer's own coordinates start at the virtual screen's top-left
         let (vx, vy) = (GetSystemMetrics(SM_XVIRTUALSCREEN), GetSystemMetrics(SM_YVIRTUALSCREEN));
+
+        // cover mode: input is watched (and keys and clicks kept from the apps
+        // underneath) from before the windows show until the walls end
+        let _input = options.cover.map(Input::watch);
 
         // windows made so far: destroyed again if a later step fails
         let mut hwnds: Vec<HWND> = Vec::new();
@@ -446,9 +664,16 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
         };
         for (i, m) in options.monitors.iter().enumerate() {
-            let (style, ex) = if layer.is_some() { (WS_POPUP, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW) } else { (WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0)) };
-            let at = 60 + 40 * i as i32;
-            let made = if forced("window") { Err(windows::core::Error::from_win32()) } else { CreateWindowExW(ex, class, w!("AfterGlow"), style, at, at, m.w as i32, m.h as i32, None, None, Some(hinstance.into()), None) };
+            let (style, ex) = if options.cover.is_some() {
+                (WS_POPUP, WS_EX_TOPMOST | WS_EX_TOOLWINDOW)
+            } else if layer.is_some() {
+                (WS_POPUP, WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW)
+            } else {
+                (WS_OVERLAPPEDWINDOW, WINDOW_EX_STYLE(0))
+            };
+            // cover windows go straight onto their monitor; ordinary ones are stepped down from the top-left
+            let (x, y) = if options.cover.is_some() { (m.x, m.y) } else { (60 + 40 * i as i32, 60 + 40 * i as i32) };
+            let made = if forced("window") { Err(windows::core::Error::from_win32()) } else { CreateWindowExW(ex, class, w!("AfterGlow"), style, x, y, m.w as i32, m.h as i32, None, None, Some(hinstance.into()), None) };
             let hwnd = match made {
                 Ok(hwnd) => hwnd,
                 Err(e) => {
@@ -463,10 +688,16 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                     destroy(&hwnds);
                     return Err(format!("a wallpaper window couldn't be put behind the icons: {e}"));
                 }
+            } else if options.cover.is_some() {
+                let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), m.x, m.y, m.w as i32, m.h as i32, SWP_SHOWWINDOW);
             } else {
                 let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
             }
             hwnds.push(hwnd);
+        }
+        // the screensaver's first window takes the focus if Windows lets it
+        if let (Some(_), Some(&first)) = (options.cover, hwnds.first()) {
+            let _ = SetForegroundWindow(first);
         }
 
         // Which renderer: Settings → performance → Rendering comes in the
@@ -636,8 +867,17 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
                 DispatchMessageW(&msg);
             }
 
+            if options.cover.is_some() {
+                if windows_go() {
+                    return Err(cover::WOKEN.into());
+                }
+                keep_on_top(monitors.iter().map(|m| m.hwnd), start.elapsed().as_secs_f64());
+            }
             let began = Instant::now();
             let now = start.elapsed().as_secs_f64();
+            if now > 3.0 && forced("hang") {
+                std::thread::sleep(Duration::from_secs(120));
+            }
             if now > 3.0 && forced("panic") {
                 panic!("a wallpaper panicked while drawing (AFTERGLOW_FAIL=panic)");
             }
@@ -660,7 +900,13 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
             let shift = overlay.shift();
             for (i, m) in monitors.iter_mut().enumerate() {
-                let here = if options.behind_icons { cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2)) } else { cursor_in(m.hwnd).map(|(x, y)| (x / m.target.dpr, y / m.target.dpr)) };
+                let here = if options.cover.is_some() {
+                    None
+                } else if options.behind_icons {
+                    cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2))
+                } else {
+                    cursor_in(m.hwnd).map(|(x, y)| (x / m.target.dpr, y / m.target.dpr))
+                };
                 let view = View { w: m.target.px_w as f32 / m.target.dpr, h: m.target.px_h as f32 / m.target.dpr, d: m.target.dpr };
                 // the corners move along even over a paused wallpaper
                 let changed = corners && overlay.frame(Some(&gpu), i, view, here, ctrl, paused[i], now);
@@ -722,6 +968,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         drop(monitors);
         for hwnd in hwnds {
             let _ = DestroyWindow(hwnd);
+        }
+        // told to quit in the same moment as input came: that still counts
+        if options.cover.is_some() && WOKEN.load(Ordering::Relaxed) {
+            return Err(cover::WOKEN.into());
         }
     }
     Ok(())
@@ -884,6 +1134,12 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
             present(m.hwnd, m.shown());
         }
 
+        if options.cover.is_some() {
+            if windows_go() {
+                return Err(cover::WOKEN.into());
+            }
+            keep_on_top(monitors.iter().map(|m| m.hwnd), start.elapsed().as_secs_f64());
+        }
         let began = Instant::now();
         let now = start.elapsed().as_secs_f64();
         if now > 3.0 && forced("panic") {
@@ -903,7 +1159,13 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         }
         let shift = overlay.shift();
         for (i, m) in monitors.iter_mut().enumerate() {
-            let here = if options.behind_icons { cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2)) } else { cursor_in(m.hwnd).map(|(x, y)| (x / m.target.dpr, y / m.target.dpr)) };
+            let here = if options.cover.is_some() {
+                    None
+                } else if options.behind_icons {
+                    cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2))
+                } else {
+                    cursor_in(m.hwnd).map(|(x, y)| (x / m.target.dpr, y / m.target.dpr))
+                };
             let view = View { w: m.target.px_w as f32 / m.target.dpr, h: m.target.px_h as f32 / m.target.dpr, d: m.target.dpr };
             // the corners move along even over a paused wallpaper
             let changed = corners && overlay.frame(None, i, view, here, ctrl, paused[i], now);
@@ -1019,13 +1281,18 @@ fn cursor_in(hwnd: HWND) -> Option<(f32, f32)> {
     }
 }
 
-/// Every monitor's rectangle on the virtual screen (for the test program; the app has its own list)
+/// Every monitor's rectangle on the virtual screen and its scale (for the test
+/// program and AfterGlow.scr; the app has its own list)
 pub fn monitors() -> Vec<Rect> {
     use windows::Win32::Graphics::Gdi::{EnumDisplayMonitors, HDC, HMONITOR};
-    unsafe extern "system" fn each(_: HMONITOR, _: HDC, r: *mut windows::Win32::Foundation::RECT, out: LPARAM) -> BOOL {
+    use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+    unsafe extern "system" fn each(monitor: HMONITOR, _: HDC, r: *mut windows::Win32::Foundation::RECT, out: LPARAM) -> BOOL {
         unsafe {
             let r = *r;
-            (*(out.0 as *mut Vec<Rect>)).push(Rect { x: r.left, y: r.top, w: (r.right - r.left) as u32, h: (r.bottom - r.top) as u32, scale: 1.0 });
+            // (96 for a process that isn't DPI aware)
+            let (mut dpi, mut y) = (96u32, 96u32);
+            let _ = GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &mut dpi, &mut y);
+            (*(out.0 as *mut Vec<Rect>)).push(Rect { x: r.left, y: r.top, w: (r.right - r.left) as u32, h: (r.bottom - r.top) as u32, scale: dpi.max(96) as f32 / 96.0 });
         }
         true.into()
     }

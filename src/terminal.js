@@ -108,7 +108,8 @@ function commandFor(el) {
 }
 function buttonCommand(b) {
   const p = page();
-  if (b.dataset.set) return `${p} --${b.dataset.set} ${b.dataset.v}`;
+  if ("cmd" in b.dataset) return `${p} ${b.dataset.cmd}`.trim(); // a page's own words for it
+  if (b.dataset.set) return `${p} --${b.dataset.set.replaceAll("_", "-")} ${b.dataset.v}`;
   if (b.dataset.style) return `${p} --style ${b.dataset.style}`;
   const card = b.closest(".card, .wall-detail")?.querySelector("h3")?.textContent;
   if (card && b.matches(".use")) return `${p} use ${slug(card)}`;

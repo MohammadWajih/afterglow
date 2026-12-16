@@ -288,6 +288,8 @@ pub struct Corners {
     state: Arc<Mutex<Value>>,
     out: CornersOut,
     start: std::time::Instant,
+    /// seconds skipped (`settle`)
+    ahead: f64,
 }
 
 enum CornersOut {
@@ -302,9 +304,14 @@ impl Offscreen {
     /// The corners are told what to show with `Corners::event` (the walls'
     /// events: "clock", "hover", "nowplaying-prefs", "nowplaying").
     pub fn corners(&mut self, name: &str, opts: &Opts, w: u32, h: u32, act: Box<dyn Fn(&str) -> Result<String, String> + Send>) -> Result<Corners, String> {
-        let d = w as f32 / SCREEN.0;
+        self.corners_on(name, opts, w, h, SCREEN, act)
+    }
+
+    /// The same for a screen of another size (`screen`, CSS px)
+    pub fn corners_on(&mut self, name: &str, opts: &Opts, w: u32, h: u32, screen: (f32, f32), act: Box<dyn Fn(&str) -> Result<String, String> + Send>) -> Result<Corners, String> {
+        let d = w as f32 / screen.0;
         let preview = self.preview(name, opts, w, h, d)?;
-        let view = View { w: SCREEN.0, h: SCREEN.1, d };
+        let view = View { w: screen.0, h: screen.1, d };
         let state = Arc::new(Mutex::new(Value::Null));
         let asked = state.clone();
         let ask: Box<dyn Fn() -> Value + Send> = Box::new(move || asked.lock().map(|v| v.clone()).unwrap_or(Value::Null));
@@ -320,7 +327,7 @@ impl Offscreen {
             }
             Out::Cpu(_) => (Overlay::new(None, headless::FORMAT, 1, ask, act, Box::new(|| {})), CornersOut::Cpu(Frame::new(w as usize, h as usize))),
         };
-        let mut corners = Corners { preview, overlay, view, state, out, start: std::time::Instant::now() };
+        let mut corners = Corners { preview, overlay, view, state, out, start: std::time::Instant::now(), ahead: 0.0 };
         corners.overlay.set_wall(name, opts.get("tint").map_or("", String::as_str));
         corners.overlay.set_hue(0, corners.preview.hue());
         Ok(corners)
@@ -329,7 +336,26 @@ impl Offscreen {
 
 impl Corners {
     fn now(&self) -> f64 {
-        self.start.elapsed().as_secs_f64()
+        self.start.elapsed().as_secs_f64() + self.ahead
+    }
+
+    /// A message or the waiting apps, for the wallpaper (as the walls get them)
+    pub fn react(&mut self, r: crate::apps::Reaction) {
+        self.preview.apps.on(r, self.now());
+    }
+
+    /// Where the clock and the list are: x, y, width, height as shares of the picture
+    pub fn places(&self) -> [Option<[f32; 4]>; 2] {
+        let (w, h) = (self.preview.w as f32, self.preview.h as f32);
+        self.overlay.places(0).map(|p| p.map(|[x, y, pw, ph]| [x / w, y / h, pw / w, ph / h]))
+    }
+
+    /// For a still: what fades in is in, the waiting apps are lit
+    pub fn settle(&mut self, off: &mut Offscreen, t: f64, rgba: &mut Vec<u8>) {
+        for _ in 0..5 {
+            self.ahead += 0.25;
+            self.frame(off, t, None, false, rgba);
+        }
     }
 
     /// One of the walls' events for the corners (the same JSON)

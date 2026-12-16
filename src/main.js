@@ -16,6 +16,8 @@
 //   host.rs       power_state, set_paused (powerpage.js)
 //   tray.rs       set_pausing, autostart_state, set_autostart
 //   shortcuts.rs  shortcuts_state, set_shortcut, shortcuts_listen (shortcutspage.js)
+//   screensaver.rs screensaver_state, set_screensaver, start_screensaver,
+//                 open_system_saver_settings (screensaverpage.js)
 //   connectors/   connectors_state, set_connector, accounts_state, set_client,
 //                 account_sign_in, account_sign_out
 // Opened in a plain browser (bun run dev, localhost:5173), a stand-in keeps
@@ -36,6 +38,7 @@ import { startClock } from "./clockpage.js";
 import { startNowPlaying } from "./nowplayingpage.js";
 import { startPet } from "./petpage.js";
 import { startShortcuts } from "./shortcutspage.js";
+import { startScreensaver, DEFAULTS as SCREENSAVER_DEFAULTS } from "./screensaverpage.js";
 import { startSidebar } from "./sidebar.js";
 import { startWallPage } from "./wallpage.js";
 import "./wallpage.css";
@@ -221,12 +224,13 @@ function standIn(cmd, a) {
       return null;
     case "shortcuts_state": {
       const k = s.shortcuts ?? {};
-      return { pause: { keys: k.pause ?? "", active: !!k.pause }, seen: { keys: k.seen ?? "", active: !!k.seen }, mac: /Mac/.test(navigator.userAgent) };
+      const line = (w) => ({ keys: k[w] ?? "", active: !!k[w] });
+      return { pause: line("pause"), seen: line("seen"), screensaver: line("screensaver"), mac: /Mac/.test(navigator.userAgent) };
     }
     case "set_shortcut": {
       // shortcuts.rs: Ctrl+Alt+T stands in for keys another app holds
-      const other = a.which === "pause" ? "seen" : "pause";
-      if (a.keys && a.keys === s.shortcuts?.[other]) throw "same";
+      const others = ["pause", "seen", "screensaver"].filter((w) => w !== a.which);
+      if (a.keys && others.some((w) => a.keys === s.shortcuts?.[w])) throw "same";
       if (a.keys === "Ctrl+Alt+KeyT") throw "taken";
       s.shortcuts = { ...(s.shortcuts ?? {}), [a.which]: a.keys };
       save();
@@ -309,6 +313,13 @@ function standIn(cmd, a) {
       s.autostart = a.on;
       save();
       return a.on;
+    case "screensaver_state":
+      return { prefs: { ...SCREENSAVER_DEFAULTS, ...(s.screensaver ?? {}) }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: 5, display_off: /Mac/.test(navigator.userAgent) ? [2, 10] : [null, null], note: "", held: "", screens: [[1920, 1080], [1080, 1920]] };
+    case "set_screensaver":
+      s.screensaver = a.prefs;
+      return save();
+    case "start_screensaver":
+      throw new Error("start it from the app: a browser can't cover the screen");
     default:
       throw new Error("open Settings from the AfterGlow tray for this");
   }
@@ -330,7 +341,7 @@ document.addEventListener("click", (e) => {
 });
 
 // ---- pages ----
-const PAGES = ["welcome", "wallpaper", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
+const PAGES = ["welcome", "wallpaper", "screensaver", "corners", "edge", "apps", "agents", "awake", "jobs", "activity", "performance", "general"];
 // Settings opened on a page by the app (the first start after installing: welcome)
 if (!location.hash && window.__AFTERGLOW_PAGE__ && PAGES.includes(window.__AFTERGLOW_PAGE__)) history.replaceState(null, "", `#${window.__AFTERGLOW_PAGE__}`);
 let welcomePage = null; // made further down
@@ -463,10 +474,10 @@ function markShowing() {
   }
 }
 
-// ---- favourites: a star on each card (settings.rs set_favourite). Starred
-// ones come first, in the order they were starred; the rest as the catalog
+// ---- favourites: a <3 on each card (settings.rs set_favourite). Favourites
+// come first, in the order they were picked; the rest as the catalog
 // has them. The tray menu lists the same ones (tray.rs).
-const STAR = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.6l2.6 5.5 6 .8-4.4 4.1 1.1 5.9L12 17l-5.3 2.9 1.1-5.9-4.4-4.1 6-.8z"/></svg>';
+const HEART = '<span aria-hidden="true">&lt;3</span>';
 function orderCards() {
   const favs = settings.favourites.filter((id) => cards.has(id));
   const rest = WALLPAPERS.map((w) => w.id).filter((id) => !favs.includes(id));
@@ -476,15 +487,15 @@ function orderCards() {
   for (const id of order) {
     const card = cards.get(id);
     const on = favs.includes(id);
-    card.star.setAttribute("aria-pressed", String(on));
-    card.star.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
-    card.star.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
+    card.fav.setAttribute("aria-pressed", String(on));
+    card.fav.title = on ? "a favourite: first here and in the tray menu" : "make it a favourite";
+    card.fav.setAttribute("aria-label", `${card.name}: ${on ? "a favourite" : "not a favourite"}`);
     if (moved) $("#cards").append(card.el);
   }
   if (held && held !== document.activeElement && $("#cards").contains(held)) held.focus({ preventScroll: true });
 }
-async function star(card) {
-  const on = card.star.getAttribute("aria-pressed") !== "true";
+async function favourite(card) {
+  const on = card.fav.getAttribute("aria-pressed") !== "true";
   try {
     settings.favourites = (await invoke("set_favourite", { id: card.id, on })) ?? settings.favourites;
     orderCards();
@@ -541,7 +552,7 @@ for (const w of WALLPAPERS) {
   el.className = "card";
   el.tabIndex = 0;
   el.innerHTML = `
-    <div class="preview"><img alt="" /><button type="button" class="star" aria-pressed="false">${STAR}</button></div>
+    <div class="preview"><img alt="" /><button type="button" class="fav" aria-pressed="false">${HEART}</button></div>
     <div class="body">
       <h3>${w.name}</h3>
       <p class="dim about">${w.about}</p>
@@ -575,7 +586,7 @@ for (const w of WALLPAPERS) {
   }
   el.dataset.tag = w.tag ?? "";
   el.dataset.id = w.id;
-  const card = { id: w.id, name: w.name, el, star: $(".star", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
+  const card = { id: w.id, name: w.name, el, fav: $(".fav", el), img: $(".preview img", el), selects, button: $(".use", detail), detail, options: () => optionsOf(card) };
   // live only while the cursor rests on it (or it has the keyboard's focus)
   el.addEventListener("pointerenter", () => goLive(card));
   el.addEventListener("pointerleave", () => stopLive(card));
@@ -592,9 +603,9 @@ for (const w of WALLPAPERS) {
     });
   card.button.addEventListener("click", () => choose(w.id));
   $(".still", detail).addEventListener("click", (e) => saveStill(w.id, e.currentTarget, $(".wd-note", detail)));
-  // the star is its own button: it never opens the wallpaper's page
-  card.star.addEventListener("click", (e) => (e.stopPropagation(), star(card)));
-  card.star.addEventListener("keydown", (e) => e.stopPropagation());
+  // the <3 is its own button: it never opens the wallpaper's page
+  card.fav.addEventListener("click", (e) => (e.stopPropagation(), favourite(card)));
+  card.fav.addEventListener("keydown", (e) => e.stopPropagation());
   const open = () => (location.hash = `#wallpaper/${w.id}`);
   el.addEventListener("click", open);
   el.addEventListener("keydown", (e) => e.target === el && (e.key === "Enter" || e.key === " ") && (e.preventDefault(), open()));
@@ -714,6 +725,7 @@ const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
 const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
 startShortcuts({ invoke }); // shortcutspage.js
+startScreensaver({ invoke, pics: IN_APP ? pics : null, settings: () => settings, query: (options) => nativeQuery(options) }); // screensaverpage.js
 cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,

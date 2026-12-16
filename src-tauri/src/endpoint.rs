@@ -29,7 +29,7 @@ const MAX_HOOK: u64 = 16 * 1024 * 1024;
 const SLOW_MS: u128 = 250;
 
 /// (AFTERGLOW_PORT overrides it, to test a second copy beside a running one)
-fn port() -> u16 {
+pub fn port() -> u16 {
     std::env::var("AFTERGLOW_PORT").ok().and_then(|v| v.parse().ok()).unwrap_or(PORT)
 }
 
@@ -43,6 +43,9 @@ pub fn start(app: &AppHandle) {
         }
     };
     crate::alog!("afterglow: listening for signals on http://127.0.0.1:{port}/signal");
+    // what AfterGlow.scr needs to ask what's waiting: a new key each start
+    #[cfg(windows)]
+    let key = crate::scr::Door::open(&tauri::Manager::path(app).app_config_dir().unwrap_or_default(), port);
     let app = app.clone();
     thread::spawn(move || {
         let json = Header::from_bytes("Content-Type", "application/json").unwrap();
@@ -57,8 +60,25 @@ pub fn start(app: &AppHandle) {
                 reply(403, r#"{"error":"requests from web pages are not accepted"}"#.into())
             } else if req.method() == &Method::Get && req.url() == "/" {
                 let usage = format!("POST http://127.0.0.1:{PORT}/signal with JSON: source (a name), kind (new, unread, clear or flash), optional count, colour (#rrggbb), afterglow (seconds)");
-                let commands = format!("POST http://127.0.0.1:{PORT}/command with JSON: do (pause, resume, toggle-pause, next, previous or wallpaper with id)");
+                let commands = format!("POST http://127.0.0.1:{PORT}/command with JSON: do (pause, resume, toggle-pause, next, previous, wallpaper with id, or screensaver)");
                 reply(200, serde_json::json!({ "afterglow": usage, "commands": commands, "jobs": format!("POST http://127.0.0.1:{PORT}/job with JSON: id, state (start, needs, done, failed or end), optional name"), "agents": format!("POST http://127.0.0.1:{PORT}/hook/<agent>: the hooks of claude, codex, gemini, cursor, opencode and aider (Settings → agents connects them)") }).to_string())
+            } else if cfg!(windows) && req.method() == &Method::Post && req.url() == "/screensaver" {
+                // only AfterGlow.scr has the key: what's waiting isn't for other programs
+                let mut body = String::new();
+                let _ = req.as_reader().take(MAX_BODY).read_to_string(&mut body);
+                #[cfg(windows)]
+                let answer = serde_json::from_str::<crate::scr::Asks>(&body).ok().filter(|a| a.key == key).map(|a| {
+                    if a.lock {
+                        return serde_json::json!({ "locked": crate::screensaver::lock_now() });
+                    }
+                    crate::screensaver::live(&app, a.since, a.black)
+                });
+                #[cfg(not(windows))]
+                let answer: Option<serde_json::Value> = None;
+                match answer {
+                    Some(v) => reply(200, v.to_string()),
+                    None => reply(403, r#"{"error":"for AfterGlow.scr only"}"#.into()),
+                }
             } else if req.method() == &Method::Post && req.url() == "/signal" {
                 let mut body = String::new();
                 match req.as_reader().take(MAX_BODY).read_to_string(&mut body) {

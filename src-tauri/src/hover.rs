@@ -31,9 +31,9 @@ use crate::signals;
 use crate::extras::CORNERS;
 
 /// What a corner can do ("" = nothing)
-pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
+pub const CORNER_ACTIONS: &[&str] = &["", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// What a corner can hold: the clock, the now-playing card, or an action
-pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake"];
+pub const THINGS: &[&str] = &["clock", "playing", "pet", "list", "calendar", "quiet", "seen", "pause", "next", "awake", "screensaver"];
 /// The calendar corner's choices: which meetings, what happens before one,
 /// and whether titles show
 pub const CAL_RANGES: &[&str] = &["today", "two", "next5"];
@@ -237,11 +237,23 @@ pub struct HoverState {
     pub jobs: Vec<crate::jobs::PetJob>,
 }
 
+/// The waiting list is cut off after a few lines ("and 3 more"): jobs that
+/// wait for you come first, then those that failed, so neither is cut
+fn urgency(kind: &str) -> u8 {
+    match kind {
+        "needs" => 0,
+        "failed" => 1,
+        _ => 2,
+    }
+}
+
 fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
     let unread = app.state::<signals::Bus>().unread();
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
     let jobs = crate::jobs::snapshot(app);
-    signals::all_lanterns(app)
+    let mut lanterns = signals::all_lanterns(app);
+    lanterns.sort_by_key(|l| urgency(l.kind)); // (the rest keep their order)
+    lanterns
         .into_iter()
         .map(|l| {
             let job = l.source.starts_with(crate::jobs::PREFIX);
@@ -325,6 +337,7 @@ pub fn hover_action(app: AppHandle, action: String) -> Result<String, String> {
             crate::awake::choose(&app, if on { "on" } else { "off" })?;
             Ok(if on { "keeping awake" } else { "awake off" }.into())
         }
+        "screensaver" => crate::screensaver::start(&app, crate::screensaver::By::Hand).map(|_| "screensaver".into()),
         other => Err(format!("unknown action {other}")),
     }
 }
@@ -468,6 +481,14 @@ pub fn set_quiet_now(app: AppHandle, on: bool, minutes: u32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn jobs_that_want_you_lead_the_waiting_list() {
+        // apps come first, then the jobs, as signals.rs lists them
+        let mut kinds = ["", "", "done", "failed", "needs", "failed"];
+        kinds.sort_by_key(|k| urgency(k));
+        assert_eq!(kinds, ["needs", "failed", "failed", "", "", "done"]);
+    }
 
     #[test]
     fn unknown_corners_and_actions_are_dropped() {

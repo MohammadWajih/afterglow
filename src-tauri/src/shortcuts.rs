@@ -24,7 +24,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, Modifiers, Shortcut, Short
 use crate::host::Host;
 
 /// The shortcuts there are
-pub const WHICH: &[&str] = &["pause", "seen"];
+pub const WHICH: &[&str] = &["pause", "seen", "screensaver"];
 
 /// The keys for each ("" = none)
 #[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
@@ -32,15 +32,24 @@ pub const WHICH: &[&str] = &["pause", "seen"];
 pub struct Prefs {
     pub pause: String,
     pub seen: String,
+    pub screensaver: String,
 }
 
 impl Prefs {
     fn get(&self, which: &str) -> &str {
-        if which == "pause" { &self.pause } else { &self.seen }
+        match which {
+            "pause" => &self.pause,
+            "screensaver" => &self.screensaver,
+            _ => &self.seen,
+        }
     }
 
     fn set(&mut self, which: &str, keys: &str) {
-        let slot = if which == "pause" { &mut self.pause } else { &mut self.seen };
+        let slot = match which {
+            "pause" => &mut self.pause,
+            "screensaver" => &mut self.screensaver,
+            _ => &mut self.seen,
+        };
         *slot = keys.to_string();
     }
 
@@ -51,8 +60,11 @@ impl Prefs {
                 self.set(which, "");
             }
         }
-        if !self.pause.is_empty() && same(&self.pause, &self.seen) {
-            self.seen.clear();
+        // a later one with an earlier one's keys is dropped
+        for (i, which) in WHICH.iter().enumerate() {
+            if WHICH[..i].iter().any(|earlier| same(self.get(earlier), self.get(which))) {
+                self.set(which, "");
+            }
         }
         self
     }
@@ -111,6 +123,11 @@ fn run(app: &AppHandle, which: &str) {
         "pause" => {
             let on = !app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed);
             crate::host::set_paused(app.clone(), on);
+        }
+        "screensaver" => {
+            if let Err(e) = crate::screensaver::start(app, crate::screensaver::By::Hand) {
+                crate::alog!("afterglow: screensaver didn't start: {e}");
+            }
         }
         _ => {
             crate::edge::clear(app);
@@ -172,6 +189,7 @@ pub struct Line {
 pub struct State {
     pause: Line,
     seen: Line,
+    screensaver: Line,
     mac: bool,
 }
 
@@ -180,7 +198,7 @@ pub fn shortcuts_state(app: AppHandle) -> State {
     let prefs = app.state::<Host>().settings.lock().unwrap().shortcuts.clone();
     let active: Vec<&str> = app.state::<Shortcuts>().active.lock().unwrap().iter().map(|(which, _)| *which).collect();
     let line = |which: &str| Line { keys: prefs.get(which).to_string(), active: active.contains(&which) };
-    State { pause: line("pause"), seen: line("seen"), mac: cfg!(target_os = "macos") }
+    State { pause: line("pause"), seen: line("seen"), screensaver: line("screensaver"), mac: cfg!(target_os = "macos") }
 }
 
 /// Settings: record keys for a shortcut, or clear it (`keys` ""). Refused,
@@ -189,10 +207,9 @@ pub fn shortcuts_state(app: AppHandle) -> State {
 #[tauri::command]
 pub fn set_shortcut(app: AppHandle, which: String, keys: String) -> Result<State, String> {
     let Some(which) = WHICH.iter().copied().find(|w| *w == which) else { return Err(format!("unknown shortcut {which}")) };
-    let other = WHICH.iter().copied().find(|w| *w != which).unwrap_or("");
     let before = app.state::<Host>().settings.lock().unwrap().shortcuts.clone();
     let new = if keys.is_empty() { None } else { Some(parse(&keys)?) };
-    if new.is_some() && same(&keys, before.get(other)) {
+    if new.is_some() && WHICH.iter().any(|other| *other != which && same(&keys, before.get(other))) {
         return Err("same".into());
     }
     let shortcuts = app.state::<Shortcuts>();
@@ -245,9 +262,9 @@ mod tests {
         let s: crate::settings::Settings = serde_json::from_str("{}").unwrap();
         assert_eq!(s.shortcuts, Prefs::default());
         assert_eq!(Prefs::default().pause, "");
-        let tidied = Prefs { pause: "Ctrl+Alt+KeyP".into(), seen: "Alt+Ctrl+KeyP".into() }.tidy();
-        assert_eq!(tidied, Prefs { pause: "Ctrl+Alt+KeyP".into(), seen: String::new() });
-        let tidied = Prefs { pause: "KeyP".into(), seen: "Ctrl+Alt+KeyM".into() }.tidy();
-        assert_eq!(tidied, Prefs { pause: String::new(), seen: "Ctrl+Alt+KeyM".into() });
+        let tidied = Prefs { pause: "Ctrl+Alt+KeyP".into(), seen: "Alt+Ctrl+KeyP".into(), ..Prefs::default() }.tidy();
+        assert_eq!(tidied, Prefs { pause: "Ctrl+Alt+KeyP".into(), ..Prefs::default() });
+        let tidied = Prefs { pause: "KeyP".into(), seen: "Ctrl+Alt+KeyM".into(), screensaver: "Ctrl+Alt+KeyM".into() }.tidy();
+        assert_eq!(tidied, Prefs { seen: "Ctrl+Alt+KeyM".into(), ..Prefs::default() });
     }
 }

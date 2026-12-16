@@ -41,6 +41,7 @@ export const THINGS = {
   pause: { name: "pause", kind: "does", about: "Pauses the wallpaper, or plays it again." },
   next: { name: "next wallpaper", kind: "does", about: "Switches to the next wallpaper in the rotation's list." },
   awake: { name: "keep awake", kind: "does", about: "Keeps the computer awake until you rest here again." },
+  screensaver: { name: "screensaver", kind: "does", about: "Starts the screensaver now. A key, a click or a move ends it." },
 };
 const HOVER_DEFAULTS = { on: true, corners: {}, quiet_minutes: 60, list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two", cal_warn: "mark", cal_titles: "show", colour: "wallpaper", fade: false, haze: "soft", unlit: "faint" };
 // a song for the picture when nothing plays

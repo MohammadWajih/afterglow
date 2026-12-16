@@ -23,6 +23,7 @@
         <h2 class="side-head" id="side-desktop">desktop</h2>
         <ul aria-labelledby="side-desktop">
           <li><a href="#wallpaper" data-page="wallpaper"><span>wallpaper</span> <i></i></a></li>
+          <li><a href="#screensaver" data-page="screensaver"><span>screensaver</span> <i></i></a></li>
           <li><a href="#corners" data-page="corners"><span>corners</span> <i></i></a></li>
           <li><a href="#edge" data-page="edge"><span>edge</span> <i></i></a></li>
         </ul>
@@ -494,6 +495,19 @@
           <p class="hint" id="power-note" role="status"></p>
         </section>
 
+        <!-- screensaver (src/screensaverpage.js) -->
+        <section id="page-screensaver" data-page="screensaver" hidden>
+          <h2>screensaver</h2>
+          <div id="ss-status" class="status-line">
+            <span class="sl-dot"></span>
+            <div class="sl-what"><b id="ss-title"></b><span id="ss-sub"></span></div>
+            <button type="button" class="sl-act" id="ss-start">start now</button>
+            <button type="button" class="sl-switch" id="ss-act" role="switch" aria-checked="false" aria-label="use AfterGlow as my screensaver"><span class="sw-word">off</span><span class="track" aria-hidden="true"></span></button>
+          </div>
+          <div class="sv" id="sv"></div>
+          <p class="hint" id="ss-note" role="status"></p>
+        </section>
+
         <!-- awake (src/awakepage.js) -->
         <section id="page-awake" data-page="awake" hidden>
           <h2>awake</h2>
@@ -591,6 +605,11 @@
               <span class="keys-what">mark all as seen <span class="dim">clears the edge and the desk pet; the waiting list keeps everything</span></span>
               <button type="button" class="keys-field" aria-label="mark all as seen: record its keys"></button>
               <button type="button" class="keys-clear ghost" aria-label="mark all as seen: clear its keys" hidden>clear</button>
+            </div>
+            <div class="keys-row" data-shortcut="screensaver">
+              <span class="keys-what">start screensaver <span class="dim">now, whatever its timer says</span></span>
+              <button type="button" class="keys-field" aria-label="start screensaver: record its keys"></button>
+              <button type="button" class="keys-clear ghost" aria-label="start screensaver: clear its keys" hidden>clear</button>
             </div>
           </div>
           <p class="hint" id="shortcuts-note" role="status"></p>

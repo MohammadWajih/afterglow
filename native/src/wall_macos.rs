@@ -33,6 +33,7 @@
 //! what to draw instead (src-tauri/src/nativewall.rs `watch`).
 
 use crate::apps::{Apps, Reaction};
+use crate::cover::{self, Cover};
 use crate::gpu::Gpu;
 use crate::overlay::{Overlay, View, quads::Tex};
 pub use crate::overlay::Calls;
@@ -43,7 +44,7 @@ use objc2::{class, msg_send};
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -84,6 +85,9 @@ pub struct Options {
     pub monitors: Vec<Rect>,
     /// false: ordinary windows that read the cursor themselves (for trying things)
     pub behind_icons: bool,
+    /// Some: cover mode, the screensaver (cover.rs): above everything on every
+    /// screen, the cursor hidden, ended by input (`behind_icons` is then ignored)
+    pub cover: Option<Cover>,
     pub fps: u32,
     /// print frame time and memory every 5 s
     pub stats: bool,
@@ -231,6 +235,10 @@ unsafe extern "C" {
     fn CGDisplayCopyDisplayMode(display: u32) -> *mut c_void;
     fn CGDisplayModeGetRefreshRate(mode: *mut c_void) -> f64;
     fn CGDisplayModeRelease(mode: *mut c_void);
+    /// the level of the screensaver and the lock screen's shield: above every app, the menu bar and the Dock
+    fn CGShieldingWindowLevel() -> i32;
+    /// seconds since the last event of a kind (state 1: the hardware's, all apps)
+    fn CGEventSourceSecondsSinceLastEventType(state: i32, kind: u32) -> f64;
 }
 // AppKit itself is linked by objc2's class! lookups at run time; the
 // framework must still be loaded, which this does
@@ -242,6 +250,8 @@ const DESKTOP_WINDOW_LEVEL_KEY: i32 = 2; // kCGDesktopWindowLevelKey
 pub(crate) const CAN_JOIN_ALL_SPACES: usize = 1 << 0;
 pub(crate) const STATIONARY: usize = 1 << 4;
 pub(crate) const IGNORES_CYCLE: usize = 1 << 6;
+/// shown beside a fullscreen app on its Space too
+pub(crate) const FULL_SCREEN_AUXILIARY: usize = 1 << 8;
 
 /// An NSString as a Rust String
 unsafe fn rust_string(s: *mut AnyObject) -> Option<String> {
@@ -392,9 +402,11 @@ fn point_in(frame: &CGRect, p: CGPoint) -> Option<(f32, f32)> {
 }
 
 /// Make one wallpaper window and its surface. Main thread.
-unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behind: bool, i: usize) -> Result<Made, String> {
+unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behind: bool, cover: bool, i: usize) -> Result<Made, String> {
     unsafe {
         let s = scale_of(m);
+        // the screensaver's windows take the whole screen, like the walls behind the icons
+        let behind = behind || cover;
         let frame = window_frame(m, primary_h, behind, i);
         if forced("window") {
             return Err("a wallpaper window couldn't be made (AFTERGLOW_FAIL)".into());
@@ -409,7 +421,16 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
         };
         // we hold it and close it ourselves; AppKit mustn't free it on close too
         let _: () = msg_send![&*window, setReleasedWhenClosed: false];
-        if behind {
+        // Cmd+H in Settings hides that window, never this one
+        let _: () = msg_send![&*window, setCanHide: false];
+        if cover {
+            // the screensaver: above every app, the menu bar and the Dock, on every
+            // Space (fullscreen ones too); input is watched by the walls' thread
+            let _: () = msg_send![&*window, setLevel: CGShieldingWindowLevel() as isize];
+            let _: () = msg_send![&*window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE | FULL_SCREEN_AUXILIARY];
+            let _: () = msg_send![&*window, setIgnoresMouseEvents: true];
+            let _: () = msg_send![&*window, setHasShadow: false];
+        } else if behind {
             // between the system wallpaper and the icons (see the top of this file)
             let level = CGWindowLevelForKey(DESKTOP_WINDOW_LEVEL_KEY) as isize;
             let _: () = msg_send![&*window, setLevel: level];
@@ -460,11 +481,11 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
 }
 
 /// Make every monitor's window. Main thread. Err: the windows made so far are closed again.
-fn make_windows(instance: &wgpu::Instance, monitors: &[Rect], behind: bool) -> Result<Vec<Made>, String> {
+fn make_windows(instance: &wgpu::Instance, monitors: &[Rect], behind: bool, cover: bool) -> Result<Vec<Made>, String> {
     let mut made = Vec::new();
     let primary_h = unsafe { primary_height() };
     for (i, m) in monitors.iter().enumerate() {
-        match unsafe { make_window(instance, m, primary_h, behind, i) } {
+        match unsafe { make_window(instance, m, primary_h, behind, cover, i) } {
             Ok(one) => made.push(one),
             Err(e) => {
                 // surfaces go before their windows
@@ -494,6 +515,39 @@ fn close_here(windows: Vec<Window>) {
 pub(crate) fn close_windows(windows: Vec<Window>) {
     if !windows.is_empty() {
         on_main_later(move || close_here(windows));
+        // a moment later: AppKit is still busy with them right after
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(1));
+            on_main_later(empty_event);
+        });
+    }
+}
+
+/// Give the app an event that means nothing. AppKit holds on to a closed
+/// window in the pool of its event loop, which it empties only when an event
+/// arrives. Behind the icons none may come for hours, and the window waited
+/// there with its Metal layer and that layer's screen buffers (75 to 110 MB
+/// on a Retina MacBook). Main thread.
+fn empty_event() {
+    const APPLICATION_DEFINED: usize = 15; // NSEventTypeApplicationDefined
+    unsafe {
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let event: *mut AnyObject = msg_send![
+            class!(NSEvent),
+            otherEventWithType: APPLICATION_DEFINED,
+            location: CGPoint { x: 0.0, y: 0.0 },
+            modifierFlags: 0usize,
+            timestamp: 0.0f64,
+            windowNumber: 0isize,
+            context: nil,
+            subtype: 0i16,
+            data1: 0isize,
+            data2: 0isize
+        ];
+        if !event.is_null() {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let _: () = msg_send![app, postEvent: event, atStart: false];
+        }
     }
 }
 
@@ -515,6 +569,41 @@ pub struct Walls {
     windows: Vec<Window>,
 }
 
+/// wall.rs's watchdog (the screensaver's windows staying up although input
+/// ended it) has no twin here: the windows let every event through, so the Mac
+/// stays usable under them.
+pub fn on_stuck(_f: fn()) {}
+
+/// Input has ended the screensaver, and whether its windows stay up after that
+static WOKEN: AtomicBool = AtomicBool::new(false);
+static STAYS: AtomicBool = AtomicBool::new(false);
+
+/// Has input ended the screensaver? (its windows may still be up: `stay_when_woken`)
+pub fn woken() -> bool {
+    WOKEN.load(Ordering::Relaxed)
+}
+
+/// The Mac is to lock when input ends the screensaver: its last picture then
+/// stays up until the app closes it, once the lock screen is in front, so the
+/// desktop never shows between (cover::STAY seconds at most)
+pub fn stay_when_woken(stays: bool) {
+    STAYS.store(stays, Ordering::Relaxed);
+}
+
+/// Input came. Wait for the app to lock and close the windows, if they are to
+/// stay. Nothing is drawn meanwhile: behind the lock screen macOS may never
+/// hand out another drawable, and waiting for one would keep them up for good.
+fn stay(rx: &Receiver<Msg>) {
+    let since = Instant::now();
+    WOKEN.store(true, Ordering::Relaxed);
+    while !cover::goes(Some(since.elapsed().as_secs_f64()), STAYS.load(Ordering::Relaxed)) {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(Msg::Quit) | Err(RecvTimeoutError::Disconnected) => return,
+            _ => {}
+        }
+    }
+}
+
 impl Walls {
     /// Make the windows (on the main thread) and start the walls' thread,
     /// which starts drawing. `calls`: what the walls ask of the app. Returns
@@ -533,7 +622,17 @@ impl Walls {
         }
         let instance = instance();
         let behind = options.behind_icons;
-        let made = match on_main(|| make_windows(&instance, &options.monitors, behind)) {
+        let cover = options.cover.is_some();
+        if cover {
+            WOKEN.store(false, Ordering::Relaxed);
+        }
+        let made = match on_main(|| {
+            let made = make_windows(&instance, &options.monitors, behind, cover);
+            if cover && made.is_ok() {
+                hide_cursor(true);
+            }
+            made
+        }) {
             Some(Ok(made)) => made,
             Some(Err(e)) => return ended(e),
             None => return ended("making the windows panicked".into()),
@@ -556,6 +655,9 @@ impl Walls {
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| run(options, scene, rx, calls, &shared, instance, parts)));
             // (the surfaces are gone by now: they were run's)
             close_windows(theirs);
+            if cover {
+                on_main_later(|| hide_cursor(false));
+            }
             crate::report::ended();
             let reason = match result {
                 Ok(Ok(())) => String::new(),
@@ -616,8 +718,12 @@ impl Walls {
 
     /// Close the windows: the thread ends and closes them. Off the main
     /// thread this waits for that; on it, it doesn't (see the top of this file).
-    pub fn close(self) {
+    /// How it ended (as far as it has).
+    pub fn close(self) -> Status {
+        let status = self.status.clone();
         drop(self); // see Drop
+        let status = status.lock().unwrap_or_else(|p| p.into_inner());
+        status.clone()
     }
 
     /// Still drawing? (false once the thread has ended)
@@ -831,7 +937,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     let mut monitors = Vec::new();
     for (part, m) in parts.into_iter().zip(&options.monitors) {
         // the screen's real pixels (its points times its scale)
-        let (w, h, scale) = drawing_size(m, part.scale, options.behind_icons);
+        let (w, h, scale) = drawing_size(m, part.scale, options.behind_icons || options.cover.is_some());
         let caps = part.surface.get_capabilities(&adapter);
         // plain bytes, not sRGB-encoded on write: the same numbers the web version puts on its canvas
         let Some(format) = caps.formats.iter().copied().find(|f| !f.is_srgb()).or(caps.formats.first().copied()) else {
@@ -877,6 +983,8 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     // a screen that sleeps (looked at about once a second)
     let mut asleep = vec![false; monitors.len()];
     let mut looked = Instant::now() - Duration::from_secs(2);
+    // cover mode: watching for the input that ends it
+    let mut input = options.cover.map(Input::new);
     let mut cursor: Option<(usize, f32, f32)> = None;
     let mut ctrl = false;
     // the waiting app the cursor is on, and since when
@@ -936,6 +1044,10 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
         }
 
+        if input.as_mut().is_some_and(|i| i.woke()) {
+            stay(&rx);
+            return Err(cover::WOKEN.into());
+        }
         let began = Instant::now();
         let now = start.elapsed().as_secs_f64();
         if now > 3.0 && forced("panic") {
@@ -960,7 +1072,13 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             if asleep[i] {
                 continue; // nobody can see it, and the drawable might never come
             }
-            let here = if options.behind_icons { cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2)) } else { cursor_in(&m.frame) };
+            let here = if options.cover.is_some() {
+                None
+            } else if options.behind_icons {
+                cursor.filter(|c| c.0 == i).map(|c| (c.1, c.2))
+            } else {
+                cursor_in(&m.frame)
+            };
             let view = View { w: m.target.px_w as f32 / m.target.dpr, h: m.target.px_h as f32 / m.target.dpr, d: m.target.dpr };
             // the corners move along even over a paused wallpaper
             let changed = corners && overlay.frame(Some(&gpu), i, view, here, ctrl, paused[i], now);
@@ -1037,6 +1155,54 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
     Ok(())
 }
 
+/// Cover mode's input: the windows let every event through (a Mac app can't
+/// take keys without being the active app), so the walls' thread looks each
+/// frame at when the last key, click or scroll happened anywhere, and where
+/// the mouse is. (The key that ends it still reaches the app in front.)
+struct Input {
+    opened: Instant,
+    from: Option<CGPoint>,
+    move_wakes: bool,
+}
+
+impl Input {
+    fn new(c: Cover) -> Input {
+        Input { opened: Instant::now(), from: None, move_wakes: c.move_wakes }
+    }
+
+    fn woke(&mut self) -> bool {
+        let secs = self.opened.elapsed().as_secs_f64();
+        if !cover::counts(secs) {
+            return false;
+        }
+        // keyDown, flagsChanged, left / right / other mouse down, scroll
+        const KINDS: [u32; 6] = [10, 12, 1, 3, 25, 22];
+        if KINDS.iter().any(|&k| unsafe { CGEventSourceSecondsSinceLastEventType(1, k) } < secs - cover::GRACE) {
+            return true;
+        }
+        if !self.move_wakes {
+            return false;
+        }
+        let p: CGPoint = unsafe { msg_send![class!(NSEvent), mouseLocation] };
+        let from = *self.from.get_or_insert(p);
+        cover::moved_far((from.x, from.y), (p.x, p.y))
+    }
+}
+
+/// The screensaver hides the cursor (it asks to be the active app first:
+/// macOS only hides it for the app in front). Main thread.
+fn hide_cursor(hide: bool) {
+    unsafe {
+        if hide {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let _: () = msg_send![app, activateIgnoringOtherApps: true];
+            let _: () = msg_send![class!(NSCursor), hide];
+        } else {
+            let _: () = msg_send![class!(NSCursor), unhide];
+        }
+    }
+}
+
 /// The cursor inside an ordinary window (its frame, AppKit points), points
 /// from its top-left. (The test program's windows; they aren't moved while
 /// it runs, so the frame they were made with is used.)
@@ -1099,6 +1265,27 @@ mod tests {
         assert_eq!(tauri_rect(&macbook(), MAIN_H, 2.0), Rect { x: 0, y: 0, w: 3024, h: 1964, scale: 2.0 });
         assert_eq!(tauri_rect(&right_1x(), MAIN_H, 1.0), Rect { x: 1512, y: 0, w: 2560, h: 1440, scale: 1.0 });
         assert_eq!(tauri_rect(&above_2x(), MAIN_H, 2.0), Rect { x: 0, y: -2880, w: 5120, h: 2880, scale: 2.0 });
+    }
+
+    /// The screensaver's last picture stays until the app closes it, and goes
+    /// by itself when nobody does: never a Mac behind a picture that won't go
+    #[test]
+    fn the_last_picture_stays_for_the_lock_but_never_for_good() {
+        let took = |stays: bool, quit: bool| {
+            let (tx, rx) = mpsc::channel();
+            stay_when_woken(stays);
+            if quit {
+                let _ = tx.send(Msg::Quit);
+            }
+            let began = Instant::now();
+            stay(&rx);
+            drop(tx);
+            began.elapsed().as_secs_f64()
+        };
+        assert!(took(false, false) < 0.5, "no lock: gone at once");
+        assert!(took(true, true) < 0.5, "closed by the app: gone at once");
+        let alone = took(true, false);
+        assert!((cover::STAY..cover::STAY + 1.0).contains(&alone), "nobody closes it: {alone} s");
     }
 
     #[test]

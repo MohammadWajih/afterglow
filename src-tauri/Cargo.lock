@@ -14,6 +14,7 @@ version = "0.3.0"
 dependencies = [
  "afterglow-native",
  "base64 0.22.1",
+ "block2",
  "keyring",
  "objc2",
  "open",

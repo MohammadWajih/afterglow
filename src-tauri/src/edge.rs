@@ -161,6 +161,22 @@ pub struct Edges {
 }
 
 pub fn start(app: &AppHandle) {
+    // A Mac's strips are on every Space, where the desktop's menu bar and Dock
+    // set their place. Swiped to an app's full screen, which has neither, a
+    // strip stood in mid air until the next look, up to a second later: so
+    // look the moment the Space changes, and once more when the swipe is over.
+    #[cfg(target_os = "macos")]
+    {
+        let app = app.clone();
+        platform::on_space_change(move || {
+            nudge(&app);
+            let app = app.clone();
+            thread::spawn(move || {
+                thread::sleep(Duration::from_millis(350));
+                nudge(&app);
+            });
+        });
+    }
     let app = app.clone();
     thread::spawn(move || {
         loop {

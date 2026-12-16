@@ -258,9 +258,11 @@ fn waiting_list(app: &AppHandle) -> Vec<Waiting> {
         .map(|l| {
             let job = l.source.starts_with(crate::jobs::PREFIX);
             // a job: since it got to this state (the pet says how long ago)
-            let since = l.source.strip_prefix(crate::jobs::PREFIX).and_then(|id| jobs.iter().find(|j| j.id == id)).map_or(0, |j| now.saturating_sub(j.secs * 1000));
+            let its = l.source.strip_prefix(crate::jobs::PREFIX).and_then(|id| jobs.iter().find(|j| j.id == id));
+            let since = its.map_or(0, |j| now.saturating_sub(j.secs * 1000));
             Waiting {
-                name: crate::apps::name_of(app, &l.source),
+                // (a job's own name: the list and the pet say its state themselves)
+                name: its.map_or_else(|| crate::apps::name_of(app, &l.source), |j| j.name.clone()),
                 colour: format!("#{:02x}{:02x}{:02x}", l.colour[0], l.colour[1], l.colour[2]),
                 count: if job { None } else { unread.get(&l.source).copied().filter(|n| *n > 0) },
                 kind: l.kind,

@@ -234,6 +234,11 @@ pub fn run() {
             // rebuilt) never quits AfterGlow; only Quit in the tray does
             // (that one comes with an exit code)
             tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            // macOS: opened again while it runs (Applications, Spotlight, the
+            // Dock). No second launch comes of that, as on Windows: the one
+            // running is told, and opens Settings just the same
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => tray::show_settings_soon(app, ""),
             // Leave the normal desktop wallpaper behind when quitting
             tauri::RunEvent::Exit => {
                 crate::alog!("afterglow: exiting");

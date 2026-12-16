@@ -6,5 +6,17 @@
 <dict>
   <key>NSAppleEventsUsageDescription</key>
   <string>AfterGlow shows what Spotify or Music is playing on your wallpaper, and pauses it when you rest the cursor on the cover.</string>
+  <!-- The allocator's cache of large blocks, off. A still of the wallpaper,
+       a preview or a wallpaper being made take pictures the size of the
+       screen (38 MB on a Retina MacBook); freed, they stayed in that cache
+       and went on counting as AfterGlow's memory (100 to 150 MB after a few
+       wallpapers). It is read only as a process starts, so it is set here.
+       Not by starting the process again from itself: then macOS never shows
+       its menu bar icon. (Started at login, AfterGlow runs without this.) -->
+  <key>LSEnvironment</key>
+  <dict>
+    <key>MallocLargeCache</key>
+    <string>0</string>
+  </dict>
 </dict>
 </plist>

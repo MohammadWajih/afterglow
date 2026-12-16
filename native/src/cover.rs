@@ -17,6 +17,16 @@ pub struct Cover {
 /// The reason the walls' thread gives when input ended the cover
 pub const WOKEN: &str = "woken";
 
+/// When the PC is to lock, input ends the cover but its windows stay up until
+/// the lock screen is in front (the desktop never shows between), and go by
+/// themselves after this many seconds if nobody closes them
+pub const STAY: f64 = 5.0;
+
+/// Are the windows to go, `woken` seconds after input (None: no input yet)?
+pub fn goes(woken: Option<f64>, stays: bool) -> bool {
+    woken.is_some_and(|secs| !stays || secs >= STAY)
+}
+
 /// Input in the first moments doesn't count: the key that started it
 /// (a shortcut) is still coming up, and a mouse may still be settling
 pub const GRACE: f64 = 0.8;
@@ -86,6 +96,18 @@ mod tests {
         assert!(!counts(GRACE - 0.01));
         assert!(counts(GRACE));
         assert!(counts(600.0));
+    }
+
+    #[test]
+    fn its_windows_always_go_after_input() {
+        for stays in [true, false] {
+            assert!(!goes(None, stays));
+            assert!(goes(Some(STAY), stays));
+        }
+        assert!(goes(Some(0.0), false));
+        assert!(!goes(Some(0.5), true));
+        // sooner than the app gives up on a drawing that hangs
+        assert!(STAY < STUCK);
     }
 
     #[test]

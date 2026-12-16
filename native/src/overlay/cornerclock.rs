@@ -63,6 +63,7 @@ pub struct CornerClock {
     out_since: Option<f64>,
     a: f32,
     pic: Option<Placed>,
+    haze: super::Haze,
     at: (f32, f32),
     text: String,
     drawn: f64,
@@ -127,11 +128,22 @@ impl CornerClock {
         };
         // in the middle (the screensaver) it is a big clock, three times a corner's
         let centre = c.corner == layout::CENTRE;
-        let big = if centre { BIG } else { 1.0 };
-        let (d, z) = (view.d, zoom(&c.size) * big);
-        let (px, bold) = (font_px(&c.style, &c.size, d) * big, clockstyles::bold(&c.style));
+        let mut big = if centre { BIG } else { 1.0 };
+        if c.haze {
+            // the screensaver's takes the same share of a bigger screen
+            let wide = view.w.min(view.h * 16.0 / 9.0) / 1920.0;
+            big *= if centre { wide } else { wide * 1.25 }.max(1.0);
+        }
+        let (d, bold) = (view.d, clockstyles::bold(&c.style));
         let grid = clock_grid(&c.style, &self.text, epoch_ms(), &m, twelve);
         let (n, cols) = (grid.len(), grid.iter().map(Vec::len).max().unwrap_or(0));
+        if centre {
+            // a huge one still fits the screen (a portrait monitor is narrow)
+            let px = font_px(&c.style, &c.size, d) * big;
+            let (wide, tall) = (cols as f32 * t.ty.cell(px, bold), n as f32 * px * 1.05);
+            big *= (view.w * d * 0.9 / wide.max(1.0)).min(view.h * d * 0.4 / tall.max(1.0)).min(1.0);
+        }
+        let (px, z) = (font_px(&c.style, &c.size, d) * big, zoom(&c.size) * big);
         let (cw, line) = (t.ty.cell(px, bold), px * 1.05);
         let solid = c.fill == "solid";
         // one line of text has no rows to fade over: the fade is inside the letters
@@ -170,13 +182,23 @@ impl CornerClock {
         }
         self.pic = Some(Placed::new(t, super::draw::Written { bitmap: canvas.finish(sigma), pad, w, h }));
         self.at = layout::place(view, &c.corner, w, h, (EDGE_X, EDGE_TOP, EDGE_BOTTOM));
+        if c.haze {
+            self.haze.fit(t, w, h, 26.0 * d, 20.0 * d, 40.0 * d, 24.0 * d, 0.62);
+        }
         changed
+    }
+
+    /// Where it is while it shows: x, y, width, height in px
+    pub fn place(&self) -> Option<[f32; 4]> {
+        self.pic.as_ref().map(|p| [self.at.0, self.at.1, p.w, p.h])
     }
 
     /// `shift`: how far OLED care has moved the picture, px
     pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>, shift: (f32, f32)) {
         if let (Some(pic), true) = (&self.pic, self.a > 0.0) {
-            items.push(pic.item(self.at.0 + shift.0, self.at.1 + shift.1, self.a));
+            let (x, y) = (self.at.0 + shift.0, self.at.1 + shift.1);
+            items.extend(self.haze.item(x, y, pic.w, pic.h, self.a));
+            items.push(pic.item(x, y, self.a));
         }
     }
 }

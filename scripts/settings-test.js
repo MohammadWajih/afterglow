@@ -33,6 +33,69 @@ function findBrowser() {
 /** Disabled, or under something switched off (pointer-events: none) */
 const locked = (x) => x.disabled || getComputedStyle(x).pointerEvents === "none";
 
+/** Settings → screensaver: every choice of every moment and of both pickers */
+async function screensaver(page, settle) {
+  const here = "screensaver";
+  const prefs = () => page.evaluate(() => JSON.parse(localStorage.getItem("afterglow:settings") ?? "{}").screensaver ?? {});
+  await page.click("#ss-act");
+  if ((await page.$eval("#ss-act", (x) => x.getAttribute("aria-checked"))) !== "true") fail(`${here}: the switch didn't take`);
+  // the page draws its choices again after each click: find each one anew
+  const every = async (where, sel) => {
+    const what = await page.$$eval(sel, (all) => all.filter((x) => x.offsetParent).map((x) => Object.entries(x.dataset).filter(([k]) => k !== "cmd").map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${v}"]`).join("")));
+    if (!what.length) fail(`${here}: nothing to choose in ${where}`);
+    for (const key of what) {
+      const b = await page.$(`#page-screensaver button${key}`);
+      if (!b) continue; // it belonged to another choice (fill, when a colour of your own is picked)
+      await b.evaluate((x) => x.click());
+      await settle(15);
+      if ((await page.$eval(`#page-screensaver button${key}`, (x) => x.getAttribute("aria-pressed")).catch(() => "gone")) !== "true") fail(`${here}: ${where} ${key} didn't take when clicked`);
+    }
+  };
+  for (const at of ["away", "saver", "off", "back"]) {
+    await page.click(`#sv [data-at="${at}"]`);
+    await every(at, "#sv-choices .seg button");
+    for (const name of at === "saver" ? ["lights", "names"] : []) {
+      for (let i = 0; i < 2; i++) {
+        const was = await page.$eval(`#sv [name="${name}"]`, (x) => x.checked);
+        await page.click(`#sv [name="${name}"]`);
+        await settle(50);
+        if ((await page.$eval(`#sv [name="${name}"]`, (x) => x.checked)) === was) fail(`${here}: the ${name} checkbox didn't change`);
+      }
+    }
+  }
+  // the clock: every style, and every option
+  await page.click('#sv [data-at="saver"]');
+  await page.click('#sv [data-pick="clock"]');
+  await every("the clocks", ".sv-tile[data-clock]");
+  await every("the clock's options", "#sv-own .sv-pills button");
+  await page.click('#sv-own [data-pick=""]');
+  // the wallpapers: one, then every option of each; then taking turns
+  await page.click('#sv [data-pick="wall"]');
+  await page.click('#sv [data-set="show"][data-v="one"]');
+  const walls = await page.$$eval("#sv .sv-tile[data-wall]", (all) => all.map((x) => x.dataset.wall));
+  if (walls.length < 30) fail(`${here}: only ${walls.length} wallpapers to pick from`);
+  for (const id of walls) {
+    await page.$eval(`#sv .sv-tile[data-wall="${id}"]`, (x) => x.click());
+    if ((await prefs()).wallpaper !== id) fail(`${here}: ${id} wasn't picked`);
+    if (await page.$("#sv-own .sv-pills button")) await every(id, "#sv-own .sv-pills button");
+  }
+  await page.click('#sv [data-set="show"][data-v="turns"]');
+  const before = (await prefs()).turns.length;
+  await page.$eval('#sv .sv-tick[aria-pressed="false"]', (x) => x.click());
+  if ((await prefs()).turns.length !== before + 1) fail(`${here}: a wallpaper wasn't added to the turns`);
+  await every("taking turns", '#sv-choices [data-set="turn_minutes"]');
+  await page.keyboard.press("Escape");
+  // the clock moves with the arrow keys, and swaps with what's in its corner
+  await page.focus("#sv-names");
+  await page.keyboard.press("ArrowRight");
+  const p = await prefs();
+  await page.focus("#sv-clock");
+  for (const key of ["Home", "ArrowUp", "ArrowLeft"]) await page.keyboard.press(key);
+  const q = await prefs();
+  if (p.list_at === q.clock_at && q.list_at === q.clock_at) fail(`${here}: the clock and the names are both in ${q.clock_at}`);
+  if (q.clock_at !== "top-left") fail(`${here}: the arrow keys left the clock at ${q.clock_at}`);
+}
+
 const failures = [];
 const fail = (what) => {
   failures.push(what);
@@ -88,10 +151,11 @@ try {
       await settle(200);
     }
 
-    // the screensaver's choices are dimmed until it's on
-    if (name === "screensaver" && (await page.$eval("#ss-act", (x) => x.getAttribute("aria-checked"))) !== "true") {
-      await page.click("#ss-act");
-      await settle(200);
+    // the screensaver shows one moment's choices at a time
+    if (name === "screensaver") {
+      await screensaver(page, settle);
+      takeErrors(`${name} (clicking)`);
+      continue;
     }
 
     // every choice on the page: click each option, it must show as picked

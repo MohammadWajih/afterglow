@@ -6,6 +6,8 @@
 //!
 //! --seconds N   back to the ordinary desktop after N seconds at the latest
 //! --unseen      never switch to that desktop (the person at the PC sees nothing)
+//! --shell       with a stand-in for the desktop's own windows (Progman, WorkerW),
+//!               so AfterGlow itself can draw its wallpapers there
 //! --do what@S   at S seconds: key | click | move | bump | kill (the program) |
 //!               unplug | plug (the second monitor, not saved) | shot=<file.bmp>
 //!
@@ -27,7 +29,7 @@ fn main() {
 mod windows_only {
     use std::time::{Duration, Instant};
     use windows::core::{HSTRING, PCWSTR, PWSTR};
-    use windows::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
+    use windows::Win32::Foundation::{CloseHandle, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM};
     use windows::Win32::Graphics::Gdi::*;
     use windows::Win32::System::StationsAndDesktops::*;
     use windows::Win32::System::Threading::*;
@@ -47,6 +49,25 @@ mod windows_only {
         }
     }
 
+    unsafe extern "system" fn plain(w: HWND, m: u32, a: WPARAM, b: LPARAM) -> LRESULT {
+        unsafe { DefWindowProcW(w, m, a, b) }
+    }
+
+    /// Windows named like the desktop's: Progman with a WorkerW in it, as on
+    /// Windows 11 since 24H2
+    unsafe fn stand_in() {
+        unsafe {
+            let [x, y, w, h] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m));
+            let mut above = None;
+            for (name, style) in [("Progman", WS_POPUP), ("SHELLDLL_DefView", WS_CHILD), ("WorkerW", WS_CHILD)] {
+                let name = HSTRING::from(name);
+                RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(plain), lpszClassName: PCWSTR(name.as_ptr()), ..Default::default() });
+                let made = CreateWindowExW(WINDOW_EX_STYLE(0), &name, PCWSTR::null(), style | WS_VISIBLE, if above.is_none() { x } else { 0 }, if above.is_none() { y } else { 0 }, w, h, above, None, None, None).expect("a stand-in window");
+                above = above.or(Some(made));
+            }
+        }
+    }
+
     pub fn main() {
         let args: Vec<String> = std::env::args().skip(1).collect();
         if args.first().is_some_and(|a| a == "--guard") {
@@ -60,11 +81,13 @@ mod windows_only {
         let mut seconds = 15.0f64;
         let mut todo: Vec<(f64, String)> = Vec::new();
         let mut unseen = false;
+        let mut shell = false;
         let mut it = ours.iter();
         while let Some(a) = it.next() {
             match a.as_str() {
                 "--seconds" => seconds = it.next().and_then(|s| s.parse().ok()).expect("--seconds N"),
                 "--unseen" => unseen = true,
+                "--shell" => shell = true,
                 "--do" => {
                     let (what, at) = it.next().and_then(|s| s.rsplit_once('@')).expect("--do what@seconds");
                     todo.push((at.parse().expect("seconds"), what.to_string()));
@@ -84,14 +107,17 @@ mod windows_only {
         unsafe {
             let name = HSTRING::from("AfterGlowTest");
             let desk = CreateDesktopW(&name, PCWSTR::null(), None, DESKTOP_CONTROL_FLAGS(0), ALL, None).expect("a desktop");
+            // this thread joins that desktop (its input goes there)
+            SetThreadDesktop(desk).expect("joining the desktop");
+            if shell {
+                stand_in();
+            }
             let mut desktop: Vec<u16> = "WinSta0\\AfterGlowTest\0".encode_utf16().collect();
             let line = program.iter().map(|a| if a.contains(' ') { format!("\"{a}\"") } else { a.clone() }).collect::<Vec<_>>().join(" ");
             let mut wide: Vec<u16> = line.encode_utf16().chain([0]).collect();
             let start = STARTUPINFOW { cb: size_of::<STARTUPINFOW>() as u32, lpDesktop: PWSTR(desktop.as_mut_ptr()), ..Default::default() };
             let mut info = PROCESS_INFORMATION::default();
             CreateProcessW(PCWSTR::null(), Some(PWSTR(wide.as_mut_ptr())), None, None, true, PROCESS_CREATION_FLAGS(0), None, PCWSTR::null(), &start, &mut info).expect("the program");
-            // this thread joins that desktop (its input goes there)
-            SetThreadDesktop(desk).expect("joining the desktop");
             if !unseen {
                 if let Err(e) = SwitchDesktop(desk) {
                     let _ = TerminateProcess(info.hProcess, 97);
@@ -103,6 +129,10 @@ mod windows_only {
             let mut ended = None;
             let mut unplugged = false;
             while t0.elapsed().as_secs_f64() < seconds {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
                 if WaitForSingleObject(info.hProcess, 20) == WAIT_OBJECT_0 {
                     let mut code = 0u32;
                     let _ = GetExitCodeProcess(info.hProcess, &mut code);

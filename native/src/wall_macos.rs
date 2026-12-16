@@ -539,6 +539,14 @@ pub struct Walls {
 /// stays usable under them.
 pub fn on_stuck(_f: fn()) {}
 
+/// Windows only (wall.rs): here the windows' thread ending says it
+pub fn woken() -> bool {
+    false
+}
+
+/// Windows only (wall.rs): here the windows go as soon as you're back
+pub fn stay_when_woken(_stays: bool) {}
+
 impl Walls {
     /// Make the windows (on the main thread) and start the walls' thread,
     /// which starts drawing. `calls`: what the walls ask of the app. Returns

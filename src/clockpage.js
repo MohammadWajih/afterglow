@@ -12,20 +12,20 @@ const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
 
 // Every style, in the order they're shown (native clockstyles.rs STYLES, and
 // clockstyles.js for a plain browser)
-const STYLES = ["text", "slant", "heywajih", "big", "lcd", "doom", "lean", "isometric", "flip-dot", "split-flap", "constellation", "circuit", "extruded", "hatch", "rain", "binary", "dial", "bars", "words"];
+export const STYLES = ["text", "slant", "heywajih", "big", "lcd", "doom", "lean", "isometric", "flip-dot", "split-flap", "constellation", "circuit", "extruded", "hatch", "rain", "binary", "dial", "bars", "words"];
 const validStyle = (s) => (STYLES.includes(s) ? s : "slant");
 
 // The tiles' drawings, one moment of each style: in the app, by the corner
 // clock's own code (previews.rs clock_styles, WS5-5); in a plain browser (bun
 // run dev), by the web's clockstyles.js. id -> { bold, rows of [character, dim] }
-async function drawings(invoke) {
+export async function drawings(invoke) {
   const native = await invoke("clock_styles", { text: "4:43", at: SAMPLE }).catch(() => []);
   if (native.length) return new Map(native.map((s) => [s.id, { bold: s.bold, rows: s.rows }]));
   return new Map(STYLES.map((id) => [id, { bold: weightOf(id) >= 700, rows: clockGrid(id, "4:43", SAMPLE) }]));
 }
 
 // The tabs over the styles. Every style must be in one of them.
-const GROUPS = {
+export const GROUPS = {
   all: STYLES,
   lettering: ["text", "slant", "big", "doom", "lean", "isometric", "words"],
   digital: ["lcd", "heywajih", "extruded", "hatch", "rain"],

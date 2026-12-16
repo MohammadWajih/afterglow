@@ -1,13 +1,10 @@
 ### What's new
 
 - **Screensavers.** Step away and your wallpaper fills every monitor, with a big clock in the middle and your waiting apps still lit, so you can see from across the room whether something needs you. A key, a click or a move brings the desktop back. Switch it on in Settings → screensaver (it's off until you do).
-  - **Start after** 1 to 60 minutes without the keyboard or mouse, or start it now from the tray, a shortcut (Settings → general → shortcuts) or a hover corner.
-  - **Lock when it ends**, like your system's own screensaver (on by default).
-  - **What it shows:** the same wallpaper as the desktop, one you pick for it, or several taking turns (it starts with your favourites). Dimmer if you like, and on the main monitor only with the others black.
-  - **The clock** big and centred or in a corner, in six clock styles, three sizes and the colour you like, with or without the date.
-  - **Waiting apps** as lights in the wallpaper, a list readable from the sofa, both, or nothing. New messages can pulse while it runs, or wait until you're back.
-  - **After a while** it can keep going, go black, or let the screen sleep; on battery it can slow down or go black. The picture shifts a few pixels now and then so nothing burns in.
-  - **It holds off** while a video or call keeps the screen on, while an app is fullscreen (games, presentations) and while the microphone or camera is in use (on a Mac, the microphone).
+  - **See it before it happens.** Settings → screensaver shows your own screens through the four moments of a screensaver: you step away, the screensaver, the screens off, you're back. Pick a moment to see it and change it.
+  - **Any wallpaper, any clock.** The same wallpaper as your desktop, another one with its own palette and options, or several taking turns; every clock style, size and colour. Drag the clock and the names of what's waiting to where you want them.
+  - **Your password, when you want it.** Every time, only if you've been away for more than 1, 5, 15 or 30 minutes, or never.
+  - **Screens off** after 10 minutes to 2 hours of screensaver, or never. A video, a call or a fullscreen game holds the screensaver back.
   - **On Windows**, AfterGlow is Windows' own screensaver while this is on: Windows starts it, ends it and asks for your password, and it runs even when AfterGlow doesn't (then without your waiting apps). Turning it off, or uninstalling, puts back the screensaver you had. If it ever fails to draw twice in a row, it switches itself off and puts yours back. If your company sets the screensaver on the PC, AfterGlow uses its own timer instead and theirs still comes after.
   - **On a Mac**, AfterGlow is the screensaver: it keeps its own time and locks the Mac when it ends. If Apple's screensaver is set to start sooner, Settings tells you, and AfterGlow steps aside when Apple's starts.
 - **Favourites are a `<3` now** on the wallpaper cards, instead of a star. In the tray menu they're just their names.

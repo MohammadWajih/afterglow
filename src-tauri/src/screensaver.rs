@@ -6,7 +6,8 @@
 //   - Windows: Windows itself. AfterGlow.scr (scr.rs, a copy of AfterGlow's own
 //     exe beside it) is set as Windows' screensaver and draws by itself, on the
 //     desktop Windows gives it; it asks this app only for what's waiting
-//     (`live`, over the endpoint). Windows locks. Under a company policy that
+//     (`live`, over the endpoint). Windows locks, or AfterGlow.scr asks it to
+//     when the password is wanted only after some minutes (`lock_due`). Under a company policy that
 //     sets the screensaver, the timer below starts it instead.
 //   - macOS: AfterGlow's own timer (start_loop). A .saver can't be made without
 //     Apple's paid signing. Apple's own screensaver should be set to Never: if
@@ -16,9 +17,10 @@
 //
 // While it runs the wallpaper behind the icons is paused (host.rs, reason
 // "screensaver") and sleeps after a while like a covered one; nothing is
-// marked seen; new messages pulse on it or wait for later (`new_messages`).
+// marked seen; new messages pulse on it until the screens turn off.
 
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -35,52 +37,45 @@ pub struct Prefs {
     pub on: bool,
     /// minutes without input before it starts
     pub after: u32,
-    /// lock when it ends (Windows asks for the password; the Mac locks)
+    /// ask for the password when it ends (the system's own lock screen)
     pub lock: bool,
+    /// ...but not when you're back within this many minutes of its start (0: every time)
+    pub lock_after: u32,
     /// which wallpaper: "same" (as the desktop) | "one" (`wallpaper`) | "turns" (`turns`)
     pub show: String,
     pub wallpaper: String,
     pub turns: Vec<String>,
     /// minutes before the next one when taking turns
     pub turn_minutes: u32,
-    /// "desktop" (its options as on the desktop) | "brand" (AfterGlow green) | "own" (its own colours)
-    pub colours: String,
+    /// a wallpaper's options here, once changed here (id -> key -> value; not
+    /// there: as on the desktop). "same" always goes by the desktop's.
+    pub options: BTreeMap<String, BTreeMap<String, String>>,
     /// "full" | "dimmer" | "dim"
     pub brightness: String,
     /// "all" | "main" (the others black)
     pub monitors: String,
-    /// "off" | "corner" | "centre"
+    /// "on" | "off"
     pub clock: String,
+    /// "centre" or a corner
+    pub clock_at: String,
     pub clock_style: String,
     pub clock_size: String,
+    /// "gradient" | "solid"
+    pub clock_fill: String,
     pub clock_hours: String,
     /// "wallpaper" | "brand" | "#rrggbb"
     pub clock_colour: String,
     pub clock_date: bool,
     /// waiting apps: "lanterns" | "both" (lanterns and a list) | "list" | "none"
     pub waiting: String,
-    /// where the list goes: "centre" (under the clock) or a corner
+    /// where the list goes: "centre" (under the clock when that's there) or a corner
     pub list_at: String,
-    /// "small" | "big" (readable from across the room)
-    pub list_size: String,
-    pub list_count: bool,
-    pub list_ago: bool,
-    pub list_jobs: bool,
-    /// new messages while it runs: "live" (they pulse) | "later" (kept for when you're back)
-    pub new_messages: String,
-    /// after a while: "keep" (going) | "black" | "sleep" (the screen)
+    /// after a while: "sleep" (the screens turn off) | "keep" (going)
     pub then: String,
     /// ...after this many minutes
     pub then_after: u32,
-    /// on battery: "same" | "slow" (a lower frame rate) | "black"
-    pub battery: String,
     /// "any" (a key, a click or a move ends it) | "keys" (a key or a click only)
     pub ends: String,
-    /// don't start while a video or call keeps the screen on, an app is
-    /// fullscreen, the microphone or camera is in use
-    pub hold_video: bool,
-    pub hold_fullscreen: bool,
-    pub hold_calls: bool,
 }
 
 impl Default for Prefs {
@@ -89,41 +84,37 @@ impl Default for Prefs {
             on: false,
             after: 10,
             lock: true,
+            lock_after: 0,
             show: "same".into(),
             wallpaper: String::new(),
             turns: Vec::new(),
             turn_minutes: 5,
-            colours: "desktop".into(),
+            options: BTreeMap::new(),
             brightness: "full".into(),
             monitors: "all".into(),
-            clock: "centre".into(),
+            clock: "on".into(),
+            clock_at: "centre".into(),
             clock_style: "heywajih".into(),
             clock_size: "large".into(),
+            clock_fill: "gradient".into(),
             clock_hours: "auto".into(),
             clock_colour: "wallpaper".into(),
             clock_date: true,
-            waiting: "lanterns".into(),
-            list_at: "centre".into(),
-            list_size: "big".into(),
-            list_count: true,
-            list_ago: true,
-            list_jobs: true,
-            new_messages: "live".into(),
-            then: "black".into(),
+            waiting: "both".into(),
+            list_at: "top-left".into(),
+            then: "sleep".into(),
             then_after: 30,
-            battery: "same".into(),
             ends: "any".into(),
-            hold_video: true,
-            hold_fullscreen: true,
-            hold_calls: true,
         }
     }
 }
 
 pub const AFTER: &[u32] = &[1, 5, 10, 15, 30, 60];
+pub const LOCK_AFTER: &[u32] = &[0, 1, 5, 15, 30];
 pub const THEN_AFTER: &[u32] = &[10, 30, 60, 120];
 pub const TURN_MINUTES: &[u32] = &[2, 5, 10, 30];
-const CORNERS: &[&str] = &["top-left", "top-right", "bottom-left", "bottom-right"];
+/// Where the clock and the list can go
+const SPOTS: &[&str] = &["centre", "top-left", "top-right", "bottom-left", "bottom-right"];
 
 fn one_of(v: &mut String, choices: &[&str]) {
     if !choices.contains(&v.as_str()) {
@@ -138,18 +129,28 @@ impl Prefs {
         if !AFTER.contains(&self.after) {
             self.after = d.after;
         }
+        if !LOCK_AFTER.contains(&self.lock_after) {
+            self.lock_after = d.lock_after;
+        }
         if !THEN_AFTER.contains(&self.then_after) {
             self.then_after = d.then_after;
         }
         if !TURN_MINUTES.contains(&self.turn_minutes) {
             self.turn_minutes = d.turn_minutes;
         }
+        // 0.3.0's first builds kept the clock's place in `clock`
+        match self.clock.as_str() {
+            "corner" => self.clock_at = "top-right".into(),
+            "centre" => self.clock_at = "centre".into(),
+            _ => {}
+        }
+        one_of(&mut self.clock, &["on", "off"]);
+        one_of(&mut self.clock_at, SPOTS);
         one_of(&mut self.show, &["same", "one", "turns"]);
-        one_of(&mut self.colours, &["desktop", "brand", "own"]);
         one_of(&mut self.brightness, &["full", "dimmer", "dim"]);
         one_of(&mut self.monitors, &["all", "main"]);
-        one_of(&mut self.clock, &["centre", "corner", "off"]);
-        one_of(&mut self.clock_size, &["large", "medium", "huge"]);
+        one_of(&mut self.clock_size, &["large", "small", "medium", "huge"]);
+        one_of(&mut self.clock_fill, &["gradient", "solid"]);
         one_of(&mut self.clock_hours, &["auto", "12", "24"]);
         if !(self.clock_colour == "wallpaper" || self.clock_colour == "brand" || is_hex(&self.clock_colour)) {
             self.clock_colour = d.clock_colour;
@@ -157,23 +158,20 @@ impl Prefs {
         if !crate::extras::CLOCK_STYLES.contains(&self.clock_style.as_str()) {
             self.clock_style = d.clock_style;
         }
-        one_of(&mut self.waiting, &["lanterns", "both", "list", "none"]);
-        if !(self.list_at == "centre" || CORNERS.contains(&self.list_at.as_str())) {
-            self.list_at = d.list_at;
-        }
-        one_of(&mut self.list_size, &["big", "small"]);
-        one_of(&mut self.new_messages, &["live", "later"]);
-        one_of(&mut self.then, &["black", "keep", "sleep"]);
-        one_of(&mut self.battery, &["same", "slow", "black"]);
+        one_of(&mut self.waiting, &["both", "lanterns", "list", "none"]);
+        one_of(&mut self.list_at, &["top-left", "centre", "top-right", "bottom-left", "bottom-right"]);
+        // ("black" was a choice of its own: the screens turn off now)
+        one_of(&mut self.then, &["sleep", "keep"]);
         one_of(&mut self.ends, &["any", "keys"]);
         if !self.wallpaper.is_empty() && !settings::is_known(&self.wallpaper) {
             self.wallpaper.clear();
         }
-        self.turns.retain(|w| settings::is_known(w));
-        self.turns.dedup();
+        let mut seen = Vec::new();
+        self.turns.retain(|w| settings::is_known(w) && !seen.contains(w) && { seen.push(w.clone()); true });
+        self.options.retain(|w, _| settings::is_known(w));
     }
 
-    fn lanterns(&self) -> bool {
+    pub fn lanterns(&self) -> bool {
         matches!(self.waiting.as_str(), "lanterns" | "both")
     }
 
@@ -183,14 +181,50 @@ impl Prefs {
 
     /// Where the list goes: not on the clock's corner (the clock wins it)
     fn list_corner(&self) -> &str {
-        if self.list_at == "centre" && self.clock != "centre" {
-            "top-left"
-        } else if self.clock == "corner" && self.list_at == "top-right" {
-            "top-left"
-        } else {
+        if self.clock == "off" || self.clock_at == "centre" || self.clock_at != self.list_at {
             &self.list_at
+        } else if self.clock_at == "top-left" {
+            "top-right"
+        } else {
+            "top-left"
         }
     }
+
+    /// Windows can lock by itself only every time: its own "not within the
+    /// first minutes" is a setting for administrators. Then, and only then,
+    /// the lock is Windows'; else AfterGlow asks for it (`lock_due`).
+    pub fn system_locks(&self) -> bool {
+        self.lock && self.lock_after == 0
+    }
+
+    /// Ask for the password if it ends now, `ran` after it started?
+    pub fn lock_due(&self, ran: Duration) -> bool {
+        self.lock && ran >= minutes(self.lock_after)
+    }
+}
+
+/// Lock, and wait until the lock screen is really in front (the picture stays
+/// up meanwhile, so the desktop never shows). Never longer than a few
+/// seconds: whatever happens here, the screensaver ends.
+/// AFTERGLOW_LOCK=no, for testing: only says it would.
+pub fn lock_now() -> bool {
+    if std::env::var("AFTERGLOW_LOCK").is_ok_and(|v| v == "no") {
+        crate::alog!("screensaver: would lock now");
+        return true;
+    }
+    if crate::platform::session_locked() {
+        return true;
+    }
+    if !crate::platform::lock_screen() {
+        return false;
+    }
+    for _ in 0..30 {
+        if crate::platform::session_locked() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
 }
 
 fn is_hex(s: &str) -> bool {
@@ -234,7 +268,7 @@ pub type Screens = Vec<(i32, i32, u32, u32, f64)>;
 /// The drawing failed this often in one run: give up (and lock)
 pub const MOST_AGAIN: u32 = 3;
 
-/// It has gone black ("then" or on battery)
+/// It has gone black ("then")
 static BLACK: AtomicBool = AtomicBool::new(false);
 
 static RUN: Mutex<Option<Run>> = Mutex::new(None);
@@ -256,27 +290,25 @@ pub fn running() -> bool {
 /// (signals::watching); once it's black they wait for when you're back
 pub fn live_pulses(app: &AppHandle) -> bool {
     let black = if scr_running() { &SCR_BLACK } else { &BLACK };
-    running() && !black.load(Ordering::Relaxed) && prefs(app).new_messages == "live"
+    let _ = app;
+    running() && !black.load(Ordering::Relaxed)
 }
 
 fn prefs(app: &AppHandle) -> Prefs {
     app.state::<Host>().settings.lock().unwrap().screensaver.clone()
 }
 
-/// The wallpaper `id` with its options for the screensaver
-pub fn query_for(s: &settings::Settings, id: &str, colours: &str) -> String {
-    let mut opts: Vec<(String, String)> = match colours {
-        "own" => Vec::new(),
-        _ => s.options.get(id).map(|o| o.iter().map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
-    };
-    if colours == "brand" {
-        opts.retain(|(k, _)| k != "tint");
-        opts.push(("tint".into(), "green".into()));
+/// The wallpaper `id` with its options for the screensaver: its own here if
+/// they were changed here, else the desktop's
+pub fn query_for(s: &settings::Settings, id: &str) -> String {
+    let p = &s.screensaver;
+    let own = if p.show == "same" { None } else { p.options.get(id) };
+    let opts = own.or_else(|| s.options.get(id)).into_iter().flatten();
+    let mut parts: Vec<String> = opts.filter(|(k, v)| settings::safe(k) && settings::safe(v)).map(|(k, v)| format!("{k}={v}")).collect();
+    if s.renderer != "auto" && settings::safe(&s.renderer) {
+        parts.push(format!("render={}", s.renderer));
     }
-    if s.renderer != "auto" {
-        opts.push(("render".into(), s.renderer.clone()));
-    }
-    opts.iter().filter(|(k, v)| settings::safe(k) && settings::safe(v)).map(|(k, v)| format!("{k}={v}")).collect::<Vec<_>>().join("&")
+    parts.join("&")
 }
 
 /// Which wallpaper shows first
@@ -301,9 +333,8 @@ pub fn next_wall(p: &Prefs, now: &str) -> Option<String> {
 /// What the clock shows on the screensaver (the overlay's "clock" event)
 fn clock_event(p: &Prefs) -> serde_json::Value {
     serde_json::json!({
-        "on": p.clock != "off", "always": true, "style": p.clock_style,
-        "corner": if p.clock == "centre" { "centre" } else { "top-right" },
-        "colour": p.clock_colour, "fill": "gradient", "size": p.clock_size, "hours": p.clock_hours, "date": p.clock_date,
+        "on": p.clock != "off", "always": true, "style": p.clock_style, "corner": p.clock_at,
+        "colour": p.clock_colour, "fill": p.clock_fill, "size": p.clock_size, "hours": p.clock_hours, "date": p.clock_date, "haze": true,
     })
 }
 
@@ -311,10 +342,15 @@ fn clock_event(p: &Prefs) -> serde_json::Value {
 fn hover_event(p: &Prefs) -> serde_json::Value {
     let corners = if p.list() { serde_json::json!({ p.list_corner(): "list" }) } else { serde_json::json!({}) };
     serde_json::json!({
-        "on": true, "corners": corners, "list_lines": if p.list_size == "big" { 6 } else { 8 }, "list_jobs": p.list_jobs,
-        "list_ago": p.list_ago, "list_count": p.list_count, "list_big": p.list_size == "big",
-        "hold_ctrl": false, "colour": "wallpaper", "fade": false, "haze": "soft", "unlit": "faint",
+        "on": true, "corners": corners, "list_lines": 6, "list_jobs": true, "list_ago": true, "list_count": true, "list_big": true,
+        "hold_ctrl": false, "colour": "wallpaper", "fade": false, "haze": "strong", "unlit": "bright",
     })
+}
+
+/// What Settings' picture of it is told: the same as the real one's windows
+#[cfg(any(windows, target_os = "macos"))]
+pub fn events(p: &Prefs) -> [(&'static str, serde_json::Value); 3] {
+    [("clock", clock_event(p)), ("hover", hover_event(p)), ("cover", serde_json::json!({ "on": true, "dim": dim_of(p), "blank": [false] }))]
 }
 
 fn dim_of(p: &Prefs) -> f64 {
@@ -413,7 +449,7 @@ pub fn start(app: &AppHandle, by: By) -> Result<(), String> {
             let host = app.state::<Host>();
             let s = host.settings.lock().unwrap();
             let wall = first_wall(&s);
-            (s.screensaver.clone(), wall.clone(), query_for(&s, &wall, &s.screensaver.colours), s.fps)
+            (s.screensaver.clone(), wall.clone(), query_for(&s, &wall), s.fps)
         };
         if let Some(why) = crate::nativewall::why_not(&wall, &query) {
             return Err(why);
@@ -422,6 +458,7 @@ pub fn start(app: &AppHandle, by: By) -> Result<(), String> {
             return Err("no monitors".into());
         }
         afterglow_native::wall::on_stuck(give_up_the_screen);
+        stay_for_the_lock(&p, Duration::ZERO);
         let walls = put_up(feed(app), &p, &wall, &query, fps, &screens, false)?;
         if p.then == "keep" {
             crate::platform::hold_screen(true);
@@ -448,18 +485,23 @@ pub fn start(app: &AppHandle, by: By) -> Result<(), String> {
 #[cfg(any(windows, target_os = "macos"))]
 fn give_up_the_screen() {
     crate::alog!("afterglow: screensaver: its windows wouldn't go (the drawing hangs): AfterGlow ends so you get the screen back, and starts again");
-    if prefs_lock() {
-        crate::platform::lock_screen();
+    if LOCKS.load(Ordering::Relaxed) {
+        lock_now();
     }
     crate::platform::end_and_start_again();
 }
 
-/// Is "lock when it ends" on? Kept apart from the settings for
+/// Is it to lock if it ends now? Kept apart from the settings for
 /// give_up_the_screen, which may not wait for any lock.
 static LOCKS: AtomicBool = AtomicBool::new(false);
 
-fn prefs_lock() -> bool {
-    LOCKS.load(Ordering::Relaxed)
+/// Every second while it runs: will it lock when you're back? Then its windows
+/// stay up until it has (they go by themselves after a few seconds anyway).
+fn stay_for_the_lock(p: &Prefs, ran: Duration) {
+    let due = p.lock_due(ran);
+    LOCKS.store(due, Ordering::Relaxed);
+    #[cfg(any(windows, target_os = "macos"))]
+    afterglow_native::wall::stay_when_woken(due);
 }
 
 /// Why it ends
@@ -475,8 +517,9 @@ enum Over {
 
 /// Lock now that it's over? Not when the system has locked already, and not
 /// when one started by hand never drew anything (you're sitting there).
-fn locks(over: Over, lock: bool, by: By, drew: bool) -> bool {
-    lock && match over {
+/// `due`: the password is wanted, and you've been away long enough.
+fn locks(over: Over, due: bool, by: By, drew: bool) -> bool {
+    due && match over {
         Over::Woken => true,
         Over::Failed => by == By::Timer || drew,
         Over::SystemInFront => false,
@@ -491,7 +534,7 @@ fn stop(app: &AppHandle, over: Over, drew: bool) {
 
 fn end(app: &AppHandle, run: Run, over: Over, drew: bool) {
     let p = prefs(app);
-    if locks(over, p.lock, run.by, drew) && !crate::platform::lock_screen() {
+    if locks(over, p.lock_due(run.started.elapsed()), run.by, drew) && !lock_now() {
         crate::alog!("afterglow: screensaver: couldn't lock");
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -527,8 +570,7 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
         let kind = value.get("type").and_then(|t| t.as_str()).unwrap_or("");
         let pass = match kind {
             "lanterns" | "count" => p.lanterns(),
-            "pulse" | "flash" => p.new_messages == "live",
-            "echo" => true,
+            "pulse" | "flash" | "echo" => true,
             _ => false,
         };
         if !pass {
@@ -553,15 +595,15 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
 // ---- the timer ----
 
 /// Something keeps the screensaver from starting now (None: nothing does)
-fn held(p: &Prefs) -> Option<&'static str> {
-    if p.hold_fullscreen && crate::platform::fullscreen_app_in_front() {
+fn held() -> Option<&'static str> {
+    if crate::platform::fullscreen_app_in_front() {
         return Some("an app is fullscreen");
     }
-    if p.hold_calls && crate::platform::mic_or_camera_in_use() {
+    if crate::platform::mic_or_camera_in_use() {
         return Some("the microphone or camera is in use");
     }
     // (Windows' own timer never starts one then; asking would also find our own hold)
-    if p.hold_video && !windows_starts_it() && crate::platform::screen_held_on() {
+    if !windows_starts_it() && crate::platform::screen_held_on() {
         return Some("an app keeps the screen on");
     }
     None
@@ -605,7 +647,6 @@ pub fn start_loop(app: &AppHandle) {
         let mut holding = false;
         loop {
             let p = prefs(&app);
-            LOCKS.store(p.lock, Ordering::Relaxed);
             if RUNNING.load(Ordering::Relaxed) {
                 // looked at ten times a second, so the lock follows your first key at once
                 for _ in 0..10 {
@@ -632,7 +673,7 @@ pub fn start_loop(app: &AppHandle) {
             if looks % 2 == 0 {
                 watch_windows(&app, looks % 60 == 0);
             }
-            let hold = if p.on { held(&p) } else { None };
+            let hold = if p.on { held() } else { None };
             // Windows starts it: a call or a fullscreen app holds it back with a
             // "keep the screen on" of ours (Windows sees to videos by itself)
             let ours = windows_starts_it();
@@ -665,6 +706,10 @@ fn ended() -> Option<(String, bool)> {
     if let Some(r) = run_now().as_ref() {
         if let afterglow_native::wall::Status::Ended { reason, ran } = r.walls.status() {
             return Some((reason, ran));
+        }
+        // input has ended it; its windows stay up until the lock screen is there
+        if afterglow_native::wall::woken() {
+            return Some((afterglow_native::cover::WOKEN.into(), true));
         }
     }
     None
@@ -702,7 +747,7 @@ fn put_up_again(app: &AppHandle, p: &Prefs, screens: Screens, failed: bool) {
     let (query, fps) = {
         let host = app.state::<Host>();
         let s = host.settings.lock().unwrap();
-        (query_for(&s, &run.wall, &p.colours), s.fps)
+        (query_for(&s, &run.wall), s.fps)
     };
     if !screens.is_empty() {
         run.screens = screens;
@@ -727,16 +772,16 @@ fn put_up_again(app: &AppHandle, p: &Prefs, screens: Screens, failed: bool) {
         }
         Err(e) => {
             crate::alog!("afterglow: screensaver couldn't be put up again: {e}");
-            gone(app, run.by, if woken { Over::Woken } else { Over::Failed });
+            gone(app, run.by, run.started, if woken { Over::Woken } else { Over::Failed });
         }
     }
 }
 
 /// Over, with its windows gone already
 #[cfg(any(windows, target_os = "macos"))]
-fn gone(app: &AppHandle, by: By, why: Over) {
-    if locks(why, prefs(app).lock, by, true) {
-        crate::platform::lock_screen();
+fn gone(app: &AppHandle, by: By, started: Instant, why: Over) {
+    if locks(why, prefs(app).lock_due(started.elapsed()), by, true) {
+        lock_now();
     }
     RUNNING.store(false, Ordering::Relaxed);
     BLACK.store(false, Ordering::Relaxed);
@@ -775,29 +820,29 @@ fn tick(app: &AppHandle, p: &Prefs) {
         let screens = host::screens_now(app);
         let mut run = run_now();
         let Some(r) = run.as_mut() else { return };
+        stay_for_the_lock(p, r.started.elapsed());
         if let Some(other) = other_monitors(&r.screens, screens, &mut r.changed) {
             drop(run);
             crate::alog!("afterglow: screensaver: the monitors changed");
             put_up_again(app, p, other, false);
             return;
         }
-        // black after a while, or on battery
-        let battery = crate::platform::on_battery();
-        let late = p.then != "keep" && r.started.elapsed() >= minutes(p.then_after);
-        let black = late || (battery && p.battery == "black");
+        // the screens off after a while (black first, for a screen that stays on)
+        let black = p.then != "keep" && r.started.elapsed() >= minutes(p.then_after);
         if black != BLACK.swap(black, Ordering::Relaxed) {
             crate::alog!("afterglow: screensaver {}", if black { "gone black" } else { "showing again" });
             show_black(&r.walls, p, &r.screens, black);
-            if black && late && p.then == "sleep" {
+            if black {
                 crate::platform::screen_off();
             }
         }
-        r.walls.send(Msg::Fps(if battery && p.battery == "slow" { 10 } else { app.state::<Host>().settings.lock().unwrap().fps.max(1) }));
+        // (fewer frames on battery)
+        r.walls.send(Msg::Fps(if crate::platform::on_battery() { 10 } else { app.state::<Host>().settings.lock().unwrap().fps.max(1) }));
         // taking turns
         if !black && r.since.elapsed() >= minutes(p.turn_minutes) {
             if let Some(next) = next_wall(p, &r.wall) {
                 let host = app.state::<Host>();
-                let query = query_for(&host.settings.lock().unwrap(), &next, &p.colours);
+                let query = query_for(&host.settings.lock().unwrap(), &next);
                 if crate::nativewall::why_not(&next, &query).is_none() {
                     r.walls.send(Msg::Scene(next.clone(), opts_of(&query)));
                     r.wall = next;
@@ -868,7 +913,7 @@ pub fn sync_windows(app: &AppHandle, asked: bool) {
         }
         let (on, after, lock) = {
             let p = prefs(app);
-            (p.on, p.after, p.lock)
+            (p.on, p.after, p.system_locks())
         };
         let now = crate::platform::saver_setting();
         let backup = scr::backup_file(&dir);
@@ -996,6 +1041,8 @@ pub struct State {
     pub note: String,
     /// what holds it back right now ("" when nothing)
     pub held: String,
+    /// the monitors in CSS px, the main one first: the page draws them
+    pub screens: Vec<(u32, u32)>,
 }
 
 #[tauri::command]
@@ -1015,8 +1062,13 @@ pub fn screensaver_state(app: AppHandle) -> State {
         "other"
     };
     State {
-        held: if p.on { held(&p).unwrap_or("").to_string() } else { String::new() },
+        held: if p.on { held().unwrap_or("").to_string() } else { String::new() },
         apple_minutes: crate::platform::system_saver_minutes(),
+        screens: {
+            let mut all = host::screens_now(&app);
+            all.sort_by_key(|&(x, y, ..)| !(x == 0 && y == 0));
+            all.iter().map(|&(_, _, w, h, scale)| ((w as f64 / scale).round() as u32, (h as f64 / scale).round() as u32)).collect()
+        },
         prefs: p,
         running: running(),
         system,
@@ -1036,7 +1088,7 @@ pub fn set_screensaver(app: AppHandle, prefs: Prefs) -> Result<(), String> {
         (s.clone(), was)
     };
     settings::save(&app, &snapshot);
-    if (was.on, was.after, was.lock) != (prefs.on, prefs.after, prefs.lock) {
+    if (was.on, was.after, was.system_locks()) != (prefs.on, prefs.after, prefs.system_locks()) {
         if prefs.on {
             LAST.lock().unwrap().clear();
         }
@@ -1153,12 +1205,13 @@ mod tests {
 
     #[test]
     fn tidy_puts_unknown_choices_back() {
-        let mut p = Prefs { after: 7, show: "weird".into(), clock_colour: "#12345g".into(), list_at: "middle".into(), turns: vec!["jellyfish".into(), "nope".into(), "jellyfish".into()], ..Prefs::default() };
+        let mut p = Prefs { after: 7, lock_after: 3, show: "weird".into(), clock_colour: "#12345g".into(), list_at: "middle".into(), turns: vec!["jellyfish".into(), "nope".into(), "jellyfish".into()], ..Prefs::default() };
         p.tidy();
         assert_eq!(p.after, 10);
         assert_eq!(p.show, "same");
         assert_eq!(p.clock_colour, "wallpaper");
-        assert_eq!(p.list_at, "centre");
+        assert_eq!(p.list_at, "top-left");
+        assert_eq!(p.lock_after, 0);
         assert_eq!(p.turns, vec!["jellyfish".to_string()]);
         let mut own = Prefs { clock_colour: "#33ff99".into(), ..Prefs::default() };
         own.tidy();
@@ -1177,20 +1230,64 @@ mod tests {
 
     #[test]
     fn the_list_never_shares_the_clocks_place() {
-        let centre = Prefs { waiting: "list".into(), ..Prefs::default() };
-        assert_eq!(centre.list_corner(), "centre");
-        let no_big_clock = Prefs { clock: "corner".into(), ..centre.clone() };
-        assert_eq!(no_big_clock.list_corner(), "top-left");
-        let same_corner = Prefs { clock: "corner".into(), list_at: "top-right".into(), ..centre };
-        assert_eq!(same_corner.list_corner(), "top-left");
+        let at = |clock: &str, list: &str| Prefs { clock_at: clock.into(), list_at: list.into(), ..Prefs::default() }.list_corner().to_string();
+        // under a clock in the middle they go together
+        assert_eq!(at("centre", "centre"), "centre");
+        assert_eq!(at("top-right", "centre"), "centre");
+        assert_eq!(at("bottom-left", "top-right"), "top-right");
+        assert_eq!(at("top-right", "top-right"), "top-left");
+        assert_eq!(at("top-left", "top-left"), "top-right");
+        let off = Prefs { clock: "off".into(), clock_at: "top-left".into(), list_at: "top-left".into(), ..Prefs::default() };
+        assert_eq!(off.list_corner(), "top-left");
     }
 
     #[test]
-    fn colours_choose_the_options() {
+    fn a_wallpaper_has_options_of_its_own_here() {
+        let map = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<BTreeMap<_, _>>();
         let mut s = settings::Settings::default();
-        s.options.insert("shimmer".into(), [("tint".to_string(), "cool".to_string()), ("water".to_string(), "black".to_string())].into_iter().collect());
-        assert_eq!(query_for(&s, "shimmer", "desktop"), "tint=cool&water=black");
-        assert_eq!(query_for(&s, "shimmer", "brand"), "water=black&tint=green");
-        assert_eq!(query_for(&s, "shimmer", "own"), "");
+        s.options.insert("shimmer".into(), map(&[("tint", "cool"), ("water", "black")]));
+        s.screensaver.show = "one".into();
+        // not changed here: as on the desktop
+        assert_eq!(query_for(&s, "shimmer"), "tint=cool&water=black");
+        s.screensaver.options.insert("shimmer".into(), map(&[("tint", "warm")]));
+        assert_eq!(query_for(&s, "shimmer"), "tint=warm");
+        // none of them at all is a choice too
+        s.screensaver.options.insert("shimmer".into(), map(&[]));
+        assert_eq!(query_for(&s, "shimmer"), "");
+        // the same as my desktop: its options, whatever was changed here
+        s.screensaver.show = "same".into();
+        assert_eq!(query_for(&s, "shimmer"), "tint=cool&water=black");
+    }
+
+    #[test]
+    fn choices_from_the_first_builds_carry_over() {
+        let old = r##"{"on":true,"after":5,"lock":true,"show":"one","wallpaper":"satin","colours":"desktop","brightness":"dimmer","clock":"corner","clock_style":"heywajih","clock_size":"medium","clock_hours":"12","waiting":"list","list_at":"top-left","list_size":"big","list_count":true,"new_messages":"live","then":"black","then_after":10,"battery":"slow","ends":"keys","hold_video":true}"##;
+        let mut p: Prefs = serde_json::from_str(old).unwrap();
+        p.tidy();
+        assert_eq!((p.on, p.after, p.lock, p.lock_after), (true, 5, true, 0));
+        assert_eq!((p.clock.as_str(), p.clock_at.as_str(), p.clock_size.as_str()), ("on", "top-right", "medium"));
+        assert_eq!((p.waiting.as_str(), p.list_at.as_str(), p.then.as_str(), p.ends.as_str()), ("list", "top-left", "sleep", "keys"));
+        let mut centre: Prefs = serde_json::from_str(r#"{"clock":"centre"}"#).unwrap();
+        centre.tidy();
+        assert_eq!((centre.clock.as_str(), centre.clock_at.as_str()), ("on", "centre"));
+        // and what's saved now comes back the same
+        let mut again: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        again.tidy();
+        assert_eq!(again, p);
+    }
+
+    #[test]
+    fn the_password_is_asked_for_only_after_its_minutes() {
+        let due = |lock: bool, after: u32, ran: u64| Prefs { lock, lock_after: after, ..Prefs::default() }.lock_due(Duration::from_secs(ran));
+        // every time
+        assert!(due(true, 0, 0) && due(true, 0, 4000));
+        // after 5 min
+        assert!(!due(true, 5, 0) && !due(true, 5, 299));
+        assert!(due(true, 5, 300) && due(true, 5, 40_000));
+        // never
+        assert!(!due(false, 0, 40_000) && !due(false, 5, 40_000));
+        // Windows sees to "every time" by itself, and only to that
+        let system = |lock: bool, after: u32| Prefs { lock, lock_after: after, ..Prefs::default() }.system_locks();
+        assert!(system(true, 0) && !system(true, 5) && !system(false, 0));
     }
 }

@@ -706,7 +706,9 @@ impl Board {
             };
             parts.push((corner.clone(), listed, pieces));
         }
-        let key = format!("{parts:?}{d}{}", h.haze);
+        // the screensaver's list in the middle: under its big clock, when there is one
+        let under = (s.clock.on && s.clock.corner == super::layout::CENTRE) || s.wall == "clock";
+        let key = format!("{parts:?}{d}{}{under}", h.haze);
         if key == self.key {
             return false;
         }
@@ -714,14 +716,14 @@ impl Board {
         self.shown = parts
             .into_iter()
             .map(|(corner, listed, pieces)| {
-                // the screensaver's list can be read from across the room
-                let big = if listed && h.list_big { 1.6 } else { 1.0 };
+                // the screensaver's list can be read from across the room,
+                // whatever the size of the screen
+                let big = if listed && h.list_big { (view.w.min(view.h * 16.0 / 9.0) / 745.0).max(1.6) } else { 1.0 };
                 let (px, line) = if listed { (13.0 * d * big, 19.5 * d * big) } else { (13.0 * d, 15.6 * d) };
                 let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d * big, false);
                 let (w, hgt) = (written.w, written.h);
                 let at = if corner == super::layout::CENTRE {
-                    // under the screensaver's big clock
-                    (((view.w * d - w) / 2.0).round(), (view.h * 0.66 * d).round())
+                    (((view.w * d - w) / 2.0).round(), if under { view.h * 0.66 * d } else { (view.h * d - hgt) / 2.0 }.round())
                 } else {
                     (if corner.ends_with("right") { (view.w - EDGE_X) * d - w } else { EDGE_X * d }, if corner.starts_with("bottom") { (view.h - EDGE_BOTTOM) * d - hgt } else { EDGE_TOP * d })
                 };
@@ -733,6 +735,11 @@ impl Board {
             })
             .collect();
         true
+    }
+
+    /// Where the first of them is: x, y, width, height in px
+    pub fn place(&self) -> Option<[f32; 4]> {
+        self.shown.first().map(|(p, _, at)| [at.0, at.1, p.w, p.h])
     }
 
     /// Nothing shown any more. True when something was.

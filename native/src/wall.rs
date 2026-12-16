@@ -351,6 +351,9 @@ fn covering() -> bool {
 }
 /// Input has ended it
 static WOKEN: AtomicBool = AtomicBool::new(false);
+/// The windows stay up a moment after that (`stay_when_woken`), and since when
+static STAYS: AtomicBool = AtomicBool::new(false);
+static WOKEN_AT: Mutex<Option<Instant>> = Mutex::new(None);
 /// A mouse move far enough ends it too
 static MOVE_WAKES: AtomicBool = AtomicBool::new(true);
 /// When it opened, and where the mouse was once the grace was over
@@ -364,6 +367,18 @@ fn since_opened() -> f64 {
 /// (AfterGlow.scr asks this instead of waiting for the windows to go)
 pub fn woken() -> bool {
     WOKEN.load(Ordering::Relaxed)
+}
+
+/// The PC is to lock when input ends the screensaver: its windows then stay up
+/// until the app closes them, once it has locked (cover::STAY at most)
+pub fn stay_when_woken(stays: bool) {
+    STAYS.store(stays, Ordering::Relaxed);
+}
+
+/// Input has ended the screensaver, and its windows are to go now
+fn windows_go() -> bool {
+    let since = woken().then(|| WOKEN_AT.lock().unwrap_or_else(|p| p.into_inner()).get_or_insert_with(Instant::now).elapsed().as_secs_f64());
+    cover::goes(since, STAYS.load(Ordering::Relaxed))
 }
 
 /// What the app does when input has ended the screensaver but its windows are
@@ -435,6 +450,7 @@ impl Input {
         // a second set carries on with the first one's time and input
         if !covering() {
             WOKEN.store(false, Ordering::Relaxed);
+            *WOKEN_AT.lock().unwrap_or_else(|p| p.into_inner()) = None;
             *OPENED.lock().unwrap_or_else(|p| p.into_inner()) = Some((Instant::now(), None));
         }
         COVERS.fetch_add(1, Ordering::Relaxed);
@@ -852,7 +868,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
             }
 
             if options.cover.is_some() {
-                if WOKEN.load(Ordering::Relaxed) {
+                if windows_go() {
                     return Err(cover::WOKEN.into());
                 }
                 keep_on_top(monitors.iter().map(|m| m.hwnd), start.elapsed().as_secs_f64());
@@ -1119,7 +1135,7 @@ fn run_cpu(hwnds: Vec<HWND>, options: &Options, mut scene: &'static Scene, rx: R
         }
 
         if options.cover.is_some() {
-            if WOKEN.load(Ordering::Relaxed) {
+            if windows_go() {
                 return Err(cover::WOKEN.into());
             }
             keep_on_top(monitors.iter().map(|m| m.hwnd), start.elapsed().as_secs_f64());

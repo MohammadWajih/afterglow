@@ -23,8 +23,10 @@
 //     there is simply nothing waiting.
 //   - Nothing drawn after 10 s, or a crash: once more on the CPU, then it
 //     ends. Twice in a row: it gives Windows its own setting back (`Fails`).
-//   - Locking is Windows' alone: when this ends, Windows asks for the password
-//     (if "lock" is on). Nothing here can lock, or keep anyone out.
+//   - Only Windows' own lock screen ever asks for a password. With "every
+//     time" Windows locks by itself when this ends. With "after 5 min" this
+//     asks Windows to lock when you're back later than that (`lock`), keeps the
+//     picture up until it has, at most a few seconds, and ends either way.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 
@@ -221,9 +223,17 @@ mod imp {
         }
         let started = Instant::now();
         crate::alog!("AfterGlow.scr: on");
+        // the password only after some minutes: that lock is ours to ask for
+        let p = crate::settings::load_from(&dir).screensaver;
+        let lock_if_due = || {
+            if !p.system_locks() && p.lock_due(started.elapsed()) {
+                crate::alog!("AfterGlow.scr: {}", if lock(&dir) { "locked" } else { "couldn't lock" });
+            }
+        };
         let mut why = String::new();
         for cpu in [false, true] {
-            let end = one_go(exe, cpu);
+            // (failed on the graphics card: it goes on, on the CPU)
+            let end = one_go(exe, cpu, |end| if cpu || !matches!(end, End::Failed(_)) { lock_if_due() });
             match end {
                 End::Back => {
                     Fails::clear(&dir);
@@ -248,9 +258,22 @@ mod imp {
         0
     }
 
+    /// Lock the PC, or have the running AfterGlow do it (it's on your own
+    /// desktop, where Windows certainly takes it from)
+    fn lock(dir: &Path) -> bool {
+        if screensaver::lock_now() {
+            return true;
+        }
+        let Some(door) = Door::read(dir) else { return false };
+        let agent = ureq::AgentBuilder::new().timeout_connect(Duration::from_millis(300)).timeout(Duration::from_secs(4)).build();
+        let asks = Asks { key: door.key, since: None, black: false, lock: true };
+        agent.post(&format!("http://127.0.0.1:{}/screensaver", door.port)).send_json(asks).is_ok() && crate::platform::session_locked()
+    }
+
     /// Start the drawing half and watch over it until it, or you, end it.
-    /// It's gone when this returns (its job object closes).
-    fn one_go(exe: &Path, cpu: bool) -> End {
+    /// It's gone when this returns (its job object closes); `before` runs
+    /// while its picture is still up.
+    fn one_go(exe: &Path, cpu: bool, before: impl Fn(&End)) -> End {
         use std::os::windows::io::AsRawHandle;
         use std::os::windows::process::CommandExt;
         use std::process::{Command, Stdio};
@@ -281,6 +304,7 @@ mod imp {
             });
         }
         let end = supervise(&rx, Instant::now());
+        before(&end);
         drop(job); // ends it, at once, however stuck it is
         let _ = child.kill();
         end
@@ -421,7 +445,7 @@ mod imp {
         let p = s.screensaver.clone();
         let cpu = std::env::args().nth(2).is_some_and(|a| a == "cpu");
         let query = |wall: &str| {
-            let q = screensaver::query_for(&s, wall, &p.colours);
+            let q = screensaver::query_for(&s, wall);
             if cpu {
                 let rest: Vec<&str> = q.split('&').filter(|o| !o.is_empty() && !o.starts_with("render=")).chain(["render=cpu"]).collect();
                 return rest.join("&");
@@ -439,11 +463,18 @@ mod imp {
         }
 
         // the way out has a thread of its own: below can wait on a graphics driver
+        // (the watcher may lock the PC first: the picture stays up until it ends this)
+        let stays = p.lock && !p.system_locks();
+        wall::stay_when_woken(stays);
         let deaf = broken == "deaf" || broken == "hang";
         if !deaf {
-            std::thread::spawn(|| loop {
+            std::thread::spawn(move || loop {
                 std::thread::sleep(Duration::from_millis(15));
                 if wall::woken() {
+                    if stays {
+                        say("woken");
+                        std::thread::sleep(Duration::from_secs_f64(cover::STAY));
+                    }
                     out("woken");
                 }
             });
@@ -514,20 +545,19 @@ mod imp {
             }
             let Some(w) = &walls else { continue };
 
-            // black after a while, or on battery; then the screen's sleep
-            let battery = crate::platform::on_battery();
-            let late = p.then != "keep" && started.elapsed() >= screensaver::minutes(p.then_after);
-            let dark = late || (battery && p.battery == "black");
+            // the screens off after a while (black first, for a screen that stays on)
+            let dark = p.then != "keep" && started.elapsed() >= screensaver::minutes(p.then_after);
             if dark != black {
                 black = dark;
                 live.black(black);
                 crate::alog!("AfterGlow.scr: {}", if black { "gone black" } else { "showing again" });
                 screensaver::show_black(w, &p, &screens, black);
-                if late && p.then == "sleep" {
+                if black {
                     crate::platform::screen_off();
                 }
             }
-            w.send(Msg::Fps(if battery && p.battery == "slow" { 10 } else { s.fps.max(1) }));
+            // (fewer frames on battery)
+            w.send(Msg::Fps(if crate::platform::on_battery() { 10 } else { s.fps.max(1) }));
             // taking turns
             if !black && since.elapsed() >= screensaver::minutes(p.turn_minutes) {
                 since = Instant::now();
@@ -553,6 +583,10 @@ mod imp {
             dir.join("screensaver-live.json")
         }
 
+        fn read(dir: &Path) -> Option<Door> {
+            serde_json::from_str(&std::fs::read_to_string(Self::file(dir)).ok()?).ok()
+        }
+
         /// The app's side, at each start: a new key, written where only this user reads
         pub fn open(dir: &Path, port: u16) -> String {
             use rand::Rng;
@@ -569,6 +603,9 @@ mod imp {
         /// the last reaction it has had (None: it has only just started)
         pub since: Option<u64>,
         pub black: bool,
+        /// lock the PC (Windows wouldn't take it from AfterGlow.scr)
+        #[serde(default)]
+        pub lock: bool,
     }
 
     #[derive(Deserialize, Default, Clone)]
@@ -602,9 +639,9 @@ mod imp {
                 let mut since = None;
                 loop {
                     // (read each time: AfterGlow may start, or start again, meanwhile)
-                    let door = std::fs::read_to_string(Door::file(&dir)).ok().and_then(|t| serde_json::from_str::<Door>(&t).ok());
+                    let door = Door::read(&dir);
                     let black = mine.lock().unwrap_or_else(|p| p.into_inner()).black;
-                    let said = door.and_then(|d| agent.post(&format!("http://127.0.0.1:{}/screensaver", d.port)).send_json(Asks { key: d.key, since, black }).ok()).and_then(|r| r.into_json::<Said>().ok());
+                    let said = door.and_then(|d| agent.post(&format!("http://127.0.0.1:{}/screensaver", d.port)).send_json(Asks { key: d.key, since, black, lock: false }).ok()).and_then(|r| r.into_json::<Said>().ok());
                     if let Some(said) = said {
                         // its first answer (it may have started after this did): the apps waiting
                         let new = since.is_none() && lanterns;

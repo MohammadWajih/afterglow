@@ -314,7 +314,7 @@ function standIn(cmd, a) {
       save();
       return a.on;
     case "screensaver_state":
-      return { prefs: { ...SCREENSAVER_DEFAULTS, ...(s.screensaver ?? {}) }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: 5, note: "", held: "" };
+      return { prefs: { ...SCREENSAVER_DEFAULTS, ...(s.screensaver ?? {}) }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: 5, note: "", held: "", screens: [[1920, 1080], [1080, 1920]] };
     case "set_screensaver":
       s.screensaver = a.prefs;
       return save();
@@ -725,7 +725,7 @@ const edgePage = startEdge({ invoke }); // edgepage.js
 const playingPage = startNowPlaying({ invoke, changed: () => cornersPage?.redraw(), track: (t) => cornersPage?.setTrack(t) }); // nowplayingpage.js
 const petPage = startPet({ invoke, changed: () => cornersPage?.redraw() }); // petpage.js
 startShortcuts({ invoke }); // shortcutspage.js
-startScreensaver({ invoke, pics: IN_APP ? pics : null, settings: () => settings, query: (id) => nativeQuery(settings?.options?.[id] ?? {}) }); // screensaverpage.js
+startScreensaver({ invoke, pics: IN_APP ? pics : null, settings: () => settings, query: (options) => nativeQuery(options) }); // screensaverpage.js
 cornersPage = startCorners({ invoke, pics, query: (options) => nativeQuery(options), settings: () => settings, clockPage, playingPage, petPage }); // cornerspage.js
 welcomePage = startWelcome({
   invoke,

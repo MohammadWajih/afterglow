@@ -12,12 +12,15 @@
 //   wall_frame       its next frame, the cursor passed in; a waiting app the
 //                    cursor rested on comes back after the pixels
 //   corners_*        the corners page: the wallpaper with the walls' corners
+//   saver_*          the screensaver page: the wallpaper with the screensaver's
+//                    own clock, waiting list, lights and brightness on it
 //
 // They draw on the walls' graphics device, or on the CPU when the walls
 // don't have one: never on a device of their own, which costs ~300 MB
 // (afterglow_native::offscreen::Offscreen::on_walls, WS5-1's numbers).
 // A wallpaper that can't be drawn now is an error saying why.
 
+use crate::screensaver::Prefs as Saver;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Mutex, OnceLock};
 use tauri::ipc::Response;
@@ -40,6 +43,12 @@ enum Job {
     CornersArrange(bool),
     /// the next frame, the cursor in CSS px of the 1920 x 1080 screen, Ctrl held
     CornersFrame { cursor: Option<(f32, f32)>, ctrl: bool, reply: Sender<Result<Vec<u8>, String>> },
+    /// the screensaver page: the screensaver as it would be on one screen
+    Saver { shot: Shot, reply: Sender<Result<Option<usize>, String>> },
+    /// other choices, or other apps waiting: the same wallpaper carries on
+    SaverIs(Box<Saver>, serde_json::Value),
+    SaverFrame(Sender<Result<Vec<u8>, String>>),
+    SaverPlaces(Sender<[Option<[f32; 4]>; 2]>),
     /// a wallpaper's own page: one wallpaper, laid out as a screen `w / dpr`
     /// CSS px wide, that hears the cursor and reactions
     Wall { id: String, query: String, w: u32, h: u32, dpr: f32, reply: Sender<Result<Option<usize>, String>> },
@@ -49,10 +58,33 @@ enum Job {
     WallFrame { cursor: Option<(f32, f32)>, reply: Sender<Result<Vec<u8>, String>> },
 }
 
+/// A picture of the screensaver: wallpaper `id` with its options at `w` x `h`
+/// px, for a screen of `screen` CSS px, what's chosen for it, and what's
+/// waiting (`list` as in hover::HoverState)
+#[derive(serde::Deserialize, Clone)]
+pub struct Shot {
+    id: String,
+    query: String,
+    w: u32,
+    h: u32,
+    screen: (f32, f32),
+    prefs: Saver,
+    list: serde_json::Value,
+}
+
+impl Shot {
+    fn tidy(mut self) -> Shot {
+        (self.w, self.h) = (self.w.clamp(16, 1920), self.h.clamp(9, 1920));
+        self.screen = (self.screen.0.clamp(320.0, 8000.0), self.screen.1.clamp(200.0, 8000.0));
+        self.prefs.tidy();
+        self
+    }
+}
+
 #[cfg(any(windows, target_os = "macos"))]
 mod imp {
-    use super::Job;
-    use afterglow_native::apps::Rest;
+    use super::{Job, Saver, Shot};
+    use afterglow_native::apps::{Reaction, Rest};
     use afterglow_native::offscreen::{self, Corners, Offscreen, Preview};
     use afterglow_native::scenes::Opts;
     use serde_json::Value;
@@ -69,10 +101,56 @@ mod imp {
         offscreen::png(shot.w, shot.h, &shot.rgba)
     }
 
+    /// The screensaver's picture: what it has been told (each event is sent
+    /// again only when it changed: the clock would fade in anew each time)
+    #[derive(Default)]
+    struct Told(std::collections::HashMap<&'static str, Value>);
+
+    impl Told {
+        fn all(&mut self, c: &mut Corners, p: &Saver, list: &Value) {
+            let mut new = |what: &'static str, v: &Value| self.0.insert(what, v.clone()).as_ref() != Some(v);
+            for (name, v) in crate::screensaver::events(p) {
+                if new(name, &v) {
+                    c.event(name, &v);
+                }
+            }
+            let state = serde_json::json!({ "list": list });
+            if new("state", &state) {
+                c.set_state(state);
+            }
+            let apps = list.as_array().filter(|_| p.lanterns()).into_iter().flatten();
+            let lit: Vec<(String, [u8; 3])> = apps.filter_map(|a| Some((a["name"].as_str()?.to_string(), crate::apps::parse_colour(a["colour"].as_str()?)?))).collect();
+            if new("lit", &serde_json::json!(lit)) {
+                c.react(Reaction::Count(lit.len() as u32));
+                c.react(Reaction::Lanterns(lit));
+            }
+        }
+    }
+
+    fn saver(off: &mut Offscreen, s: &Shot) -> Result<(Corners, Told), String> {
+        let mut c = off.corners_on(&s.id, &opts(&s.query), s.w, s.h, s.screen, Box::new(|_| Ok(String::new())))?;
+        let mut told = Told::default();
+        told.all(&mut c, &s.prefs, &s.list);
+        Ok((c, told))
+    }
+
+    pub fn saver_still(s: &Shot) -> Result<Vec<u8>, String> {
+        offscreen::png(s.w, s.h, &saver_rgba(s)?)
+    }
+
+    pub fn saver_rgba(s: &Shot) -> Result<Vec<u8>, String> {
+        let mut off = Offscreen::on_walls();
+        let (mut c, _) = saver(&mut off, s)?;
+        let mut rgba = Vec::new();
+        guarded(|| c.settle(&mut off, 40.0, &mut rgba))?;
+        Ok(rgba)
+    }
+
     enum Showing {
         Card(Preview),
         /// with the moment the wallpaper is held at while arranging
         Corners(Box<Corners>, Option<f64>),
+        Saver(Box<Corners>, Told),
         /// with the cursor resting on a waiting app (rest it to mark it seen)
         Wall(Preview, Rest),
     }
@@ -154,6 +232,33 @@ mod imp {
                     }
                     _ => drop(reply.send(Err("the corners page isn't live".into()))),
                 },
+                Job::Saver { shot, reply } => {
+                    live = None;
+                    let mut off = Offscreen::on_walls();
+                    let made = saver(&mut off, &shot);
+                    let _ = reply.send(made.map(|(c, told)| {
+                        let hue = c.hue();
+                        live = Some((off, Showing::Saver(Box::new(c), told), Instant::now()));
+                        hue
+                    }));
+                }
+                Job::SaverIs(p, list) => {
+                    if let Some((_, Showing::Saver(c, told), _)) = live.as_mut() {
+                        told.all(c, &p, &list);
+                    }
+                }
+                Job::SaverFrame(reply) => match live.as_mut() {
+                    Some((off, Showing::Saver(c, _), start)) => {
+                        let t = 20.0 + start.elapsed().as_secs_f64();
+                        let r = guarded(|| c.frame(off, t, None, false, &mut rgba));
+                        frame_out(r, &rgba, &mut live, reply);
+                    }
+                    _ => drop(reply.send(Err("the screensaver page isn't live".into()))),
+                },
+                Job::SaverPlaces(reply) => {
+                    let at = if let Some((_, Showing::Saver(c, _), _)) = live.as_ref() { c.places() } else { [None, None] };
+                    let _ = reply.send(at);
+                }
                 Job::Wall { id, query, w, h, dpr, reply } => {
                     live = None;
                     let mut off = Offscreen::on_walls();
@@ -197,7 +302,10 @@ mod imp {
 
 #[cfg(not(any(windows, target_os = "macos")))]
 mod imp {
-    use super::Job;
+    use super::{Job, Shot};
+    pub fn saver_still(_s: &Shot) -> Result<Vec<u8>, String> {
+        Err("no wallpapers on this system".into())
+    }
     pub fn still(_id: &str, _query: &str, _w: u32, _h: u32, _dpr: f32, _at: f64) -> Result<Vec<u8>, String> {
         Err("no wallpapers on this system".into())
     }
@@ -205,9 +313,10 @@ mod imp {
         const NONE: &str = "no wallpapers on this system";
         for job in jobs {
             match job {
-                Job::Live { reply, .. } | Job::Corners { reply, .. } | Job::Wall { reply, .. } => drop(reply.send(Err(NONE.into()))),
-                Job::Frame(reply) | Job::CornersFrame { reply, .. } | Job::WallFrame { reply, .. } => drop(reply.send(Err(NONE.into()))),
-                Job::Stop | Job::CornersEvent(..) | Job::CornersState(_) | Job::CornersArrange(_) | Job::WallReact(_) => {}
+                Job::Live { reply, .. } | Job::Corners { reply, .. } | Job::Wall { reply, .. } | Job::Saver { reply, .. } => drop(reply.send(Err(NONE.into()))),
+                Job::SaverPlaces(reply) => drop(reply.send([None, None])),
+                Job::Frame(reply) | Job::SaverFrame(reply) | Job::CornersFrame { reply, .. } | Job::WallFrame { reply, .. } => drop(reply.send(Err(NONE.into()))),
+                Job::Stop | Job::CornersEvent(..) | Job::CornersState(_) | Job::CornersArrange(_) | Job::WallReact(_) | Job::SaverIs(..) => {}
             }
         }
     }
@@ -317,6 +426,53 @@ pub async fn corners_frame(cursor: Option<(f32, f32)>, ctrl: bool) -> Result<Res
     Ok(Response::new(answer(rx).await?))
 }
 
+/// Settings → screensaver (screensaverpage.js): a still of the screensaver, PNG
+#[tauri::command]
+pub async fn saver_still(shot: Shot) -> Result<Response, String> {
+    if let Some(why) = crate::nativewall::why_not(&shot.id, &shot.query) {
+        return Err(why);
+    }
+    let shot = shot.tidy();
+    let png = tauri::async_runtime::spawn_blocking(move || imp::saver_still(&shot)).await.map_err(|e| e.to_string())?;
+    Ok(Response::new(png.inspect_err(|e| crate::alog!("afterglow: preview: no still of the screensaver ({e})"))?))
+}
+
+/// The same, live: take its frames with saver_frame, change what's chosen
+/// with saver_is; card_live_stop stops it. Returns the wallpaper's own hue.
+#[tauri::command]
+pub async fn saver_live(shot: Shot) -> Result<Option<usize>, String> {
+    if let Some(why) = crate::nativewall::why_not(&shot.id, &shot.query) {
+        ask(Job::Stop);
+        return Err(why);
+    }
+    let (reply, rx) = mpsc::channel();
+    ask(Job::Saver { shot: shot.tidy(), reply });
+    answer(rx).await
+}
+
+#[tauri::command]
+pub fn saver_is(prefs: Saver, list: serde_json::Value) {
+    let mut prefs = prefs;
+    prefs.tidy();
+    ask(Job::SaverIs(Box::new(prefs), list));
+}
+
+/// Its next frame: w x h x 4 bytes (RGBA)
+#[tauri::command]
+pub async fn saver_frame() -> Result<Response, String> {
+    let (reply, rx) = mpsc::channel();
+    ask(Job::SaverFrame(reply));
+    Ok(Response::new(answer(rx).await?))
+}
+
+/// Where its clock and its list are, as shares of the picture: x, y, width, height
+#[tauri::command]
+pub async fn saver_places() -> Result<[Option<[f32; 4]>; 2], String> {
+    let (reply, rx) = mpsc::channel();
+    ask(Job::SaverPlaces(reply));
+    tauri::async_runtime::spawn_blocking(move || rx.recv().unwrap_or([None, None])).await.map_err(|e| e.to_string())
+}
+
 /// A wallpaper's own page (wallpage.js): start drawing wallpaper `id` at
 /// `w` x `h` px, laid out as a screen `w / dpr` CSS px wide. Take its
 /// frames with wall_frame, send it reactions with wall_react; card_live_stop
@@ -376,5 +532,44 @@ pub fn clock_styles(text: String, at: f64) -> Vec<ClockStyle> {
     {
         let _ = (text, at);
         Vec::new()
+    }
+}
+
+#[cfg(all(test, any(windows, target_os = "macos")))]
+mod tests {
+    use super::*;
+
+    fn shot(id: &str, (w, h): (u32, u32), screen: (f32, f32), prefs: Saver) -> Shot {
+        let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as u64;
+        let list = serde_json::json!([
+            { "name": "WhatsApp", "colour": "#25d366", "count": 2, "kind": "", "at": now - 240_000 },
+            { "name": "Gmail", "colour": "#ea4335", "count": 5, "kind": "", "at": now - 3_600_000 },
+            { "name": "Claude Code", "colour": "#ffb340", "count": 0, "kind": "needs", "at": now - 60_000 },
+        ]);
+        Shot { id: id.into(), query: "render=cpu".into(), w, h, screen, prefs, list }.tidy()
+    }
+
+    /// Settings' picture of the screensaver: something is drawn, and "dim" and
+    /// no clock make it darker. AFTERGLOW_SHOTS=folder keeps a few as PNGs.
+    #[test]
+    fn the_screensavers_picture_shows_whats_chosen() {
+        let light = |s: &Shot| imp::saver_rgba(s).unwrap().chunks(4).map(|p| p[0] as u64 + p[1] as u64 + p[2] as u64).sum::<u64>();
+        let with = |p: Saver| light(&shot("satin", (480, 270), (1920.0, 1080.0), p));
+        let full = with(Saver::default());
+        let bare = with(Saver { clock: "off".into(), waiting: "none".into(), ..Saver::default() });
+        let dim = with(Saver { brightness: "dim".into(), ..Saver::default() });
+        assert!(full > bare && bare > 0 && dim < full * 6 / 10, "{full} {bare} {dim}");
+
+        if let Ok(dir) = std::env::var("AFTERGLOW_SHOTS") {
+            for (name, id, size, screen, p) in [
+                ("satin", "satin", (1280, 720), (2560.0, 1440.0), Saver::default()),
+                ("tall", "satin", (540, 960), (1080.0, 1920.0), Saver { clock_size: "huge".into(), list_at: "centre".into(), ..Saver::default() }),
+                ("words", "undersea", (540, 960), (1080.0, 1920.0), Saver { clock_size: "huge".into(), clock_style: "words".into(), clock_fill: "solid".into(), ..Saver::default() }),
+                ("corner", "ink", (1280, 720), (2560.0, 1440.0), Saver { clock_at: "bottom-right".into(), clock_size: "small".into(), list_at: "centre".into(), ..Saver::default() }),
+                ("clock", "clock", (1280, 720), (2560.0, 1440.0), Saver { list_at: "bottom-left".into(), ..Saver::default() }),
+            ] {
+                std::fs::write(std::path::Path::new(&dir).join(format!("{name}.png")), imp::saver_still(&shot(id, size, screen, p)).unwrap()).unwrap();
+            }
+        }
     }
 }

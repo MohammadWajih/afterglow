@@ -151,6 +151,8 @@ pub struct ClockCfg {
     pub hours: String,
     /// the day and date under the time
     pub date: bool,
+    /// a soft dark patch behind it (the screensaver: it stands on any wallpaper)
+    pub haze: bool,
 }
 
 /// Settings → corners (hover.rs Hover)
@@ -284,7 +286,7 @@ impl Overlay {
             }
         });
         let shared = Shared {
-            clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into(), date: true },
+            clock: ClockCfg { on: false, always: false, style: "slant".into(), corner: "top-right".into(), colour: "wallpaper".into(), fill: "gradient".into(), size: "medium".into(), hours: "auto".into(), date: true, haze: false },
             hover: HoverCfg { on: true, corners: BTreeMap::new(), list_lines: 8, list_jobs: true, hold_ctrl: false, cal_range: "two".into(), cal_warn: "mark".into(), colour: "wallpaper".into(), fade: false, haze: "soft".into(), unlit: "faint".into(), list_ago: true, list_count: true, list_big: false },
             music: MusicCfg { on: false, show: "hover".into(), corner: "bottom-right".into(), size: "medium".into(), rest_to_pause: true },
             pet: PetCfg { on: false, pet: "cat".into(), corner: "bottom-right".into(), show: "always".into() },
@@ -308,6 +310,7 @@ impl Overlay {
                 flag_of(v, "on", &mut c.on);
                 flag_of(v, "always", &mut c.always);
                 flag_of(v, "date", &mut c.date);
+                flag_of(v, "haze", &mut c.haze);
                 for (key, into) in [("style", &mut c.style), ("corner", &mut c.corner), ("colour", &mut c.colour), ("fill", &mut c.fill), ("size", &mut c.size), ("hours", &mut c.hours)] {
                     text_of(v, key, into);
                 }
@@ -582,6 +585,12 @@ impl Overlay {
         if picture.is_some() || !items.is_empty() {
             self.quads.draw(gpu, target, w, h, picture.is_some(), &items);
         }
+    }
+
+    /// Where the clock and the waiting list are on monitor `i`, while every
+    /// corner shows at once (the screensaver): x, y, width, height in px
+    pub fn places(&self, i: usize) -> [Option<[f32; 4]>; 2] {
+        self.spots.get(i).map_or([None, None], |sp| [sp.clock.place(), sp.board.place()])
     }
 
     /// A texture the wallpaper can be drawn into, to be laid into frames by `paint`

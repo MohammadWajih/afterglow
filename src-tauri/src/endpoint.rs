@@ -67,7 +67,12 @@ pub fn start(app: &AppHandle) {
                 let mut body = String::new();
                 let _ = req.as_reader().take(MAX_BODY).read_to_string(&mut body);
                 #[cfg(windows)]
-                let answer = serde_json::from_str::<crate::scr::Asks>(&body).ok().filter(|a| a.key == key).map(|a| crate::screensaver::live(&app, a.since, a.black));
+                let answer = serde_json::from_str::<crate::scr::Asks>(&body).ok().filter(|a| a.key == key).map(|a| {
+                    if a.lock {
+                        return serde_json::json!({ "locked": crate::screensaver::lock_now() });
+                    }
+                    crate::screensaver::live(&app, a.since, a.black)
+                });
                 #[cfg(not(windows))]
                 let answer: Option<serde_json::Value> = None;
                 match answer {

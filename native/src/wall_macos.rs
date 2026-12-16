@@ -513,6 +513,39 @@ fn close_here(windows: Vec<Window>) {
 pub(crate) fn close_windows(windows: Vec<Window>) {
     if !windows.is_empty() {
         on_main_later(move || close_here(windows));
+        // a moment later: AppKit is still busy with them right after
+        std::thread::spawn(|| {
+            std::thread::sleep(Duration::from_secs(1));
+            on_main_later(empty_event);
+        });
+    }
+}
+
+/// Give the app an event that means nothing. AppKit holds on to a closed
+/// window in the pool of its event loop, which it empties only when an event
+/// arrives. Behind the icons none may come for hours, and the window waited
+/// there with its Metal layer and that layer's screen buffers (75 to 110 MB
+/// on a Retina MacBook). Main thread.
+fn empty_event() {
+    const APPLICATION_DEFINED: usize = 15; // NSEventTypeApplicationDefined
+    unsafe {
+        let nil: *mut AnyObject = std::ptr::null_mut();
+        let event: *mut AnyObject = msg_send![
+            class!(NSEvent),
+            otherEventWithType: APPLICATION_DEFINED,
+            location: CGPoint { x: 0.0, y: 0.0 },
+            modifierFlags: 0usize,
+            timestamp: 0.0f64,
+            windowNumber: 0isize,
+            context: nil,
+            subtype: 0i16,
+            data1: 0isize,
+            data2: 0isize
+        ];
+        if !event.is_null() {
+            let app: *mut AnyObject = msg_send![class!(NSApplication), sharedApplication];
+            let _: () = msg_send![app, postEvent: event, atStart: false];
+        }
     }
 }
 

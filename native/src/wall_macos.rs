@@ -421,6 +421,8 @@ unsafe fn make_window(instance: &wgpu::Instance, m: &Rect, primary_h: f64, behin
         };
         // we hold it and close it ourselves; AppKit mustn't free it on close too
         let _: () = msg_send![&*window, setReleasedWhenClosed: false];
+        // Cmd+H in Settings hides that window, never this one
+        let _: () = msg_send![&*window, setCanHide: false];
         if cover {
             // the screensaver: above every app, the menu bar and the Dock, on every
             // Space (fullscreen ones too); input is watched by the walls' thread

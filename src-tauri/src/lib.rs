@@ -69,7 +69,10 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
 pub fn run() {
     let context = context();
     logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(tray::app_menu);
+    builder
         // A second launch just opens the settings window of the running one,
         // instead of stacking a second set of wallpapers
         // (not at once: this can arrive while the first one is still starting)

@@ -199,6 +199,8 @@ unsafe fn make_window(rect: Rect) -> Result<(Window, Window), String> {
             return Err("an edge window couldn't be made".into());
         };
         let _: () = msg_send![&*window, setReleasedWhenClosed: false];
+        // Cmd+H in Settings hides that window, never this one
+        let _: () = msg_send![&*window, setCanHide: false];
         let _: () = msg_send![&*window, setLevel: NS_STATUS_WINDOW_LEVEL];
         let _: () = msg_send![&*window, setCollectionBehavior: CAN_JOIN_ALL_SPACES | STATIONARY | IGNORES_CYCLE];
         let _: () = msg_send![&*window, setIgnoresMouseEvents: true];

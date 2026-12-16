@@ -34,7 +34,7 @@ use windows::Win32::System::Registry::{
     RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETSCREENSAVEACTIVE, SPI_SETSCREENSAVESECURE, SPI_SETSCREENSAVETIMEOUT,
+    SystemParametersInfoW, SPIF_UPDATEINIFILE, SPI_SETSCREENSAVEACTIVE, SPI_SETSCREENSAVESECURE, SPI_SETSCREENSAVETIMEOUT,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -374,9 +374,13 @@ pub fn put_back_saver(before: &SaverSetting) {
     }
 }
 
-/// On, timeout and lock through SystemParametersInfo, which saves them and tells every app
+/// On, timeout and lock through SystemParametersInfo, which saves them (and
+/// sets them at once). Every app is told once afterwards, without waiting on
+/// any: SPIF_SENDCHANGE told them for each value and waited for every window
+/// to answer, a second or more each on a PC with many apps open, and Settings
+/// froze meanwhile.
 fn apply(s: &SaverSetting) {
-    let flags = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    let flags = SPIF_UPDATEINIFILE;
     unsafe {
         if let Some(t) = s.timeout.as_deref().and_then(|t| t.parse::<u32>().ok()) {
             let _ = SystemParametersInfoW(SPI_SETSCREENSAVETIMEOUT, t, None, flags);
@@ -388,6 +392,11 @@ fn apply(s: &SaverSetting) {
             let _ = SystemParametersInfoW(SPI_SETSCREENSAVEACTIVE, (active == "1") as u32, None, flags);
         }
     }
+    std::thread::spawn(|| unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(SPI_SETSCREENSAVETIMEOUT.0 as usize), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None);
+    });
 }
 
 #[cfg(test)]

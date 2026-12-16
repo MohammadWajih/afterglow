@@ -1148,7 +1148,14 @@ pub fn set_screensaver(app: AppHandle, prefs: Prefs) -> Result<(), String> {
         if prefs.on {
             LAST.lock().unwrap().clear();
         }
-        sync_windows(&app, true);
+        // off Settings' thread: Windows' setting is written while the page goes on
+        // (one at a time; each reads the prefs as they are by then, so the last click wins)
+        let app = app.clone();
+        std::thread::spawn(move || {
+            static ONE: Mutex<()> = Mutex::new(());
+            let _one = ONE.lock().unwrap_or_else(|p| p.into_inner());
+            sync_windows(&app, true);
+        });
     }
     crate::tray::sync(&app);
     Ok(())

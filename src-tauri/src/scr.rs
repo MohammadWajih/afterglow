@@ -227,7 +227,11 @@ mod imp {
         let p = crate::settings::load_from(&dir).screensaver;
         let lock_if_due = || {
             if !p.system_locks() && p.lock_due(started.elapsed()) {
-                crate::alog!("AfterGlow.scr: {}", if lock(&dir) { "locked" } else { "couldn't lock" });
+                // said first: Windows may end this process as the lock comes
+                crate::alog!("AfterGlow.scr: off after {} s, locking (the password after {} min)", started.elapsed().as_secs(), p.lock_after);
+                if !lock(&dir) {
+                    crate::alog!("AfterGlow.scr: couldn't lock");
+                }
             }
         };
         let mut why = String::new();

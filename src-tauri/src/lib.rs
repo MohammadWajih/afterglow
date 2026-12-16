@@ -67,9 +67,6 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    // (before anything else: it starts the process again, once)
-    #[cfg(target_os = "macos")]
-    platform::without_large_block_cache();
     let context = context();
     logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
     tauri::Builder::default()

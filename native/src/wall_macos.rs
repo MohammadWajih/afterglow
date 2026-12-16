@@ -44,7 +44,7 @@ use objc2::{class, msg_send};
 use raw_window_handle::{AppKitDisplayHandle, AppKitWindowHandle, RawDisplayHandle, RawWindowHandle};
 use std::ffi::{CStr, c_char, c_void};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -572,13 +572,35 @@ pub struct Walls {
 /// stays usable under them.
 pub fn on_stuck(_f: fn()) {}
 
-/// Windows only (wall.rs): here the windows' thread ending says it
+/// Input has ended the screensaver, and whether its windows stay up after that
+static WOKEN: AtomicBool = AtomicBool::new(false);
+static STAYS: AtomicBool = AtomicBool::new(false);
+
+/// Has input ended the screensaver? (its windows may still be up: `stay_when_woken`)
 pub fn woken() -> bool {
-    false
+    WOKEN.load(Ordering::Relaxed)
 }
 
-/// Windows only (wall.rs): here the windows go as soon as you're back
-pub fn stay_when_woken(_stays: bool) {}
+/// The Mac is to lock when input ends the screensaver: its last picture then
+/// stays up until the app closes it, once the lock screen is in front, so the
+/// desktop never shows between (cover::STAY seconds at most)
+pub fn stay_when_woken(stays: bool) {
+    STAYS.store(stays, Ordering::Relaxed);
+}
+
+/// Input came. Wait for the app to lock and close the windows, if they are to
+/// stay. Nothing is drawn meanwhile: behind the lock screen macOS may never
+/// hand out another drawable, and waiting for one would keep them up for good.
+fn stay(rx: &Receiver<Msg>) {
+    let since = Instant::now();
+    WOKEN.store(true, Ordering::Relaxed);
+    while !cover::goes(Some(since.elapsed().as_secs_f64()), STAYS.load(Ordering::Relaxed)) {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(Msg::Quit) | Err(RecvTimeoutError::Disconnected) => return,
+            _ => {}
+        }
+    }
+}
 
 impl Walls {
     /// Make the windows (on the main thread) and start the walls' thread,
@@ -599,6 +621,9 @@ impl Walls {
         let instance = instance();
         let behind = options.behind_icons;
         let cover = options.cover.is_some();
+        if cover {
+            WOKEN.store(false, Ordering::Relaxed);
+        }
         let made = match on_main(|| {
             let made = make_windows(&instance, &options.monitors, behind, cover);
             if cover && made.is_ok() {
@@ -1018,6 +1043,7 @@ fn run(options: Options, mut scene: &'static Scene, rx: Receiver<Msg>, calls: Ca
         }
 
         if input.as_mut().is_some_and(|i| i.woke()) {
+            stay(&rx);
             return Err(cover::WOKEN.into());
         }
         let began = Instant::now();
@@ -1237,6 +1263,27 @@ mod tests {
         assert_eq!(tauri_rect(&macbook(), MAIN_H, 2.0), Rect { x: 0, y: 0, w: 3024, h: 1964, scale: 2.0 });
         assert_eq!(tauri_rect(&right_1x(), MAIN_H, 1.0), Rect { x: 1512, y: 0, w: 2560, h: 1440, scale: 1.0 });
         assert_eq!(tauri_rect(&above_2x(), MAIN_H, 2.0), Rect { x: 0, y: -2880, w: 5120, h: 2880, scale: 2.0 });
+    }
+
+    /// The screensaver's last picture stays until the app closes it, and goes
+    /// by itself when nobody does: never a Mac behind a picture that won't go
+    #[test]
+    fn the_last_picture_stays_for_the_lock_but_never_for_good() {
+        let took = |stays: bool, quit: bool| {
+            let (tx, rx) = mpsc::channel();
+            stay_when_woken(stays);
+            if quit {
+                let _ = tx.send(Msg::Quit);
+            }
+            let began = Instant::now();
+            stay(&rx);
+            drop(tx);
+            began.elapsed().as_secs_f64()
+        };
+        assert!(took(false, false) < 0.5, "no lock: gone at once");
+        assert!(took(true, true) < 0.5, "closed by the app: gone at once");
+        let alone = took(true, false);
+        assert!((cover::STAY..cover::STAY + 1.0).contains(&alone), "nobody closes it: {alone} s");
     }
 
     #[test]

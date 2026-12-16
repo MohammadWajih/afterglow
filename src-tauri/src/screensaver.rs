@@ -210,8 +210,13 @@ impl Prefs {
 /// Lock, and wait until the lock screen is really in front (the picture stays
 /// up meanwhile, so the desktop never shows). Never longer than a few
 /// seconds: whatever happens here, the screensaver ends.
-/// AFTERGLOW_LOCK=no, for testing: only says it would.
+/// AFTERGLOW_LOCK=no, for testing: only says it would (=slow: takes 1.5 s over it).
 pub fn lock_now() -> bool {
+    if std::env::var("AFTERGLOW_LOCK").is_ok_and(|v| v == "slow") {
+        crate::alog!("screensaver: would lock now, slowly");
+        std::thread::sleep(Duration::from_millis(1500));
+        return true;
+    }
     if std::env::var("AFTERGLOW_LOCK").is_ok_and(|v| v == "no") {
         crate::alog!("screensaver: would lock now");
         return true;
@@ -224,6 +229,9 @@ pub fn lock_now() -> bool {
     }
     for _ in 0..30 {
         if crate::platform::session_locked() {
+            // a Mac says so a moment before its lock screen covers everything
+            #[cfg(target_os = "macos")]
+            std::thread::sleep(Duration::from_millis(500));
             return true;
         }
         std::thread::sleep(Duration::from_millis(100));

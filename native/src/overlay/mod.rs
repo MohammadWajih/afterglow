@@ -600,15 +600,16 @@ impl Overlay {
             }
             // (the clock wanders with the picture; the rest stays put, as on the web)
             let by = |spot: &str| sp.drift_of(spot, view.d);
+            // the screensaver's "dim" darkens the wallpaper, not what's on it
+            if self.shared.dim > 0.0 {
+                items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
+            }
             let c = by(&self.shared.clock.corner);
             sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
             sp.board.items(&mut items, by);
-            if self.shared.dim > 0.0 {
-                items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
-            }
         }
         if sp.dark > 0.0 {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });
@@ -662,15 +663,16 @@ impl Overlay {
         if sp.dark < 1.0 {
             // (the clock wanders with the picture; the rest stays put, as on the web)
             let by = |spot: &str| sp.drift_of(spot, view.d);
+            // the screensaver's "dim" darkens the wallpaper, not what's on it
+            if self.shared.dim > 0.0 {
+                items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
+            }
             let c = by(&self.shared.clock.corner);
             sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
             sp.board.items(&mut items, by);
-            if self.shared.dim > 0.0 {
-                items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
-            }
         }
         if sp.dark > 0.0 && sp.dark < 1.0 {
             items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: sp.dark });

@@ -128,12 +128,8 @@ impl CornerClock {
         };
         // in the middle (the screensaver) it is a big clock, three times a corner's
         let centre = c.corner == layout::CENTRE;
+        // (the screensaver's no longer grows with the screen: its size setting decides)
         let mut big = if centre { BIG } else { 1.0 };
-        if c.haze {
-            // the screensaver's takes the same share of a bigger screen
-            let wide = view.w.min(view.h * 16.0 / 9.0) / 1920.0;
-            big *= if centre { wide } else { wide * 1.25 }.max(1.0);
-        }
         let (d, bold) = (view.d, clockstyles::bold(&c.style));
         let grid = clock_grid(&c.style, &self.text, epoch_ms(), &m, twelve);
         let (n, cols) = (grid.len(), grid.iter().map(Vec::len).max().unwrap_or(0));

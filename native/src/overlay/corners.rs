@@ -718,7 +718,7 @@ impl Board {
             .map(|(corner, listed, pieces)| {
                 // the screensaver's list can be read from across the room,
                 // whatever the size of the screen
-                let big = if listed && h.list_big { (view.w.min(view.h * 16.0 / 9.0) / 745.0).max(1.6) } else { 1.0 };
+                let big = if listed && h.list_big { LIST_BIG } else { 1.0 };
                 let (px, line) = if listed { (13.0 * d * big, 19.5 * d * big) } else { (13.0 * d, 15.6 * d) };
                 let written = t.ty.write(&to_lines(pieces, px, line), 3.0 * d * big, false);
                 let (w, hgt) = (written.w, written.h);
@@ -765,6 +765,11 @@ impl Board {
 }
 
 /// The haze setting: black's alpha and its blur, CSS px (none: no patch)
+/// The screensaver's waiting list next to the desktop's: readable from your
+/// chair, the same on every screen (a share of the screen made it 3.4 times
+/// on a 2560 px monitor, bigger than the clock it sits beside)
+const LIST_BIG: f32 = 1.6;
+
 fn haze_of(name: &str) -> Option<(f32, f32)> {
     match name {
         "none" => None,

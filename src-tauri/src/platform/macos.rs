@@ -104,12 +104,97 @@ pub fn set_desktop(dir: &std::path::Path, pictures: &[(u32, u32, std::path::Path
     let _ = BACKUP.set(backup);
     *PICTURES.lock().unwrap() = pictures.iter().map(|(w, h, p)| (*w, *h, p.to_string_lossy().into_owned())).collect();
     set_pictures(false);
+    std::thread::spawn(on_every_space);
 }
 
-/// setDesktopImageURL only changes the Space you're on, so the host calls
-/// this about once a second (main thread): a Space that doesn't show our
-/// picture yet gets it when you first switch to it. (All Spaces are in the
-/// one store, so the backup restores them all.)
+/// Held while the store is written, so quit's restore comes before or after a
+/// change of ours, never in the middle
+static STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// setDesktopImageURL only changes the Space you're on: Mission Control showed
+/// the others with the wallpaper from before. So once macOS has written our
+/// picture into its store, put it on every Space there, and have
+/// WallpaperAgent read it again (as `restore_desktop` does). Blocks.
+fn on_every_space() {
+    let names = || -> Vec<String> { PICTURES.lock().unwrap().iter().filter_map(|p| p.2.rsplit('/').next().map(String::from)).collect() };
+    let ours = names();
+    // macOS writes the store a moment after it was asked
+    for _ in 0..20 {
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        let _one = STORE.lock().unwrap();
+        if ours.is_empty() || names() != ours {
+            return; // quit, or another wallpaper by now
+        }
+        let Some(path) = wallpaper_store() else { return };
+        let Ok(mut store) = plist::Value::from_file(&path) else { continue };
+        match spread(&mut store, &ours) {
+            None => continue, // not in there yet
+            Some(0) => return,
+            Some(n) => {
+                // whole or not at all: written beside it, then moved over it
+                let new = path.with_extension("afterglow");
+                if let Err(e) = store.to_file_binary(&new).map_err(|e| e.to_string()).and_then(|_| std::fs::rename(&new, &path).map_err(|e| e.to_string())) {
+                    crate::alog!("afterglow: system wallpaper: the other desktops keep theirs until you visit them ({e})");
+                    let _ = std::fs::remove_file(&new);
+                    return;
+                }
+                let _ = std::process::Command::new("/usr/bin/killall").arg("WallpaperAgent").status();
+                crate::alog!("afterglow: system wallpaper: on every desktop ({n} places)");
+                return;
+            }
+        }
+    }
+}
+
+/// In the wallpaper store: put the picture of ours that a display shows on
+/// every Space of that display, and everywhere no display is named. `ours`:
+/// our pictures' file names. How many places changed; None: not all of ours are in there.
+fn spread(store: &mut plist::Value, ours: &[String]) -> Option<usize> {
+    // a "Desktop" entry names its picture inside a plist of its own, as bytes
+    fn shows(desktop: &plist::Value, ours: &[String]) -> bool {
+        let file = desktop.as_dictionary().and_then(|d| d.get("Content")?.as_dictionary()?.get("Choices")?.as_array()?.first()?.as_dictionary()?.get("Configuration")?.as_data());
+        file.is_some_and(|f| ours.iter().any(|o| f.windows(o.len()).any(|w| w == o.as_bytes())))
+    }
+    // every dictionary with a "Desktop", and the display it is for (the key it has under "Displays")
+    fn each(v: &mut plist::Value, display: Option<&str>, f: &mut dyn FnMut(Option<&str>, &mut plist::Value)) {
+        let Some(d) = v.as_dictionary_mut() else { return };
+        if let Some(desktop) = d.get_mut("Desktop") {
+            f(display, desktop);
+        }
+        for (key, inner) in d.iter_mut().filter(|(k, _)| *k != "Desktop" && *k != "Idle") {
+            if key == "Displays" {
+                for (name, one) in inner.as_dictionary_mut().into_iter().flat_map(|d| d.iter_mut()) {
+                    each(one, Some(name), f);
+                }
+            } else {
+                each(inner, display, f);
+            }
+        }
+    }
+    let mut found: Vec<(Option<String>, plist::Value)> = Vec::new();
+    each(store, None, &mut |display, desktop| {
+        if shows(desktop, ours) {
+            found.push((display.map(String::from), desktop.clone()));
+        }
+    });
+    // (with two monitors macOS may have written only one's so far)
+    if !ours.iter().all(|o| found.iter().any(|(_, p)| shows(p, std::slice::from_ref(o)))) {
+        return None;
+    }
+    let any = found.first()?.1.clone();
+    let mut changed = 0;
+    each(store, None, &mut |display, desktop| {
+        if !shows(desktop, ours) {
+            *desktop = found.iter().find(|(d, _)| display.is_some() && d.as_deref() == display).map_or(&any, |(_, p)| p).clone();
+            changed += 1;
+        }
+    });
+    Some(changed)
+}
+
+/// A Space made later, or one macOS gave another picture, gets ours when you
+/// switch to it: the host calls this about once a second (main thread). (All
+/// Spaces are in the one store, so the backup restores them all.)
 pub fn keep_desktop() {
     set_pictures(true);
 }
@@ -169,6 +254,7 @@ fn set_pictures(only_if_needed: bool) {
 /// wallpaper back (see set_desktop).
 pub fn restore_desktop() {
     PICTURES.lock().unwrap().clear();
+    let _one = STORE.lock().unwrap_or_else(|p| p.into_inner());
     let (Some(backup), Some(store)) = (BACKUP.get(), wallpaper_store()) else { return };
     if !backup.exists() {
         return;
@@ -780,6 +866,29 @@ mod tests {
     /// What NSScreen says about BUILT_IN and LEFT
     fn frames() -> Vec<(CGRect, CGRect, f64)> {
         vec![(rect(0.0, 0.0, 1920.0, 1243.0), rect(0.0, 38.0, 1920.0, 1205.0), 38.0), (rect(-2560.0, 0.0, 2560.0, 1440.0), rect(-2560.0, 25.0, 2560.0, 1415.0), 0.0)]
+    }
+
+    #[test]
+    fn our_picture_goes_on_every_space_of_its_display() {
+        use plist::{Dictionary, Value};
+        fn dict(of: Vec<(&str, Value)>) -> Value {
+            Value::Dictionary(of.into_iter().map(|(k, v)| (k.to_string(), v)).collect::<Dictionary>())
+        }
+        let shows = |file: &str| {
+            let choice = dict(vec![("Configuration", Value::Data(format!("..file:///x/{file}..").into_bytes()))]);
+            dict(vec![("Desktop", dict(vec![("Content", dict(vec![("Choices", Value::Array(vec![choice]))]))])), ("Idle", dict(vec![("Desktop", "left alone".into())]))])
+        };
+        let space = |a: &str, b: &str| dict(vec![("Default", shows(a)), ("Displays", dict(vec![("A", shows(a)), ("B", shows(b))]))]);
+        let of = |two: Value| dict(vec![("SystemDefault", shows("a.png")), ("Spaces", dict(vec![("1", space("a.png", "b.png")), ("2", two)]))]);
+        let ours = ["a.png".to_string(), "b.png".to_string()];
+
+        let mut store = of(space("holiday.heic", "holiday.heic"));
+        assert_eq!(spread(&mut store, &ours), Some(3));
+        assert_eq!(store, of(space("a.png", "b.png")), "each display its own, the screensaver's part as it was");
+        assert_eq!(spread(&mut store, &ours), Some(0), "nothing left to do");
+        assert_eq!(spread(&mut shows("holiday.heic"), &ours), None, "ours isn't in there yet");
+        assert_eq!(spread(&mut shows("a.png"), &ours), None, "only one monitor's is");
+        assert_eq!(spread(&mut "not a store".into(), &ours), None);
     }
 
     #[test]

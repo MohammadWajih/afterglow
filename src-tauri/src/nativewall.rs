@@ -126,7 +126,9 @@ mod imp {
         let Some((reason, ran)) = ended else { return };
         let reason = if reason.is_empty() { "closed".to_string() } else { reason };
         #[cfg(windows)]
-        if reason == afterglow_native::wall::DESKTOP_RESTARTED {
+        // (Explorer restarted, or not there yet: AfterGlow started before it, at
+        // sign-in or while it restarts: nothing to hold against the drawing)
+        if reason == afterglow_native::wall::DESKTOP_RESTARTED || !afterglow_native::wall::desktop_ready() {
             crate::alog!("afterglow: native wall stopped ({reason}): drawing again once the desktop is back");
             DESKTOP_GONE.store(true, Ordering::Relaxed);
             return;

@@ -926,7 +926,7 @@ pub fn sync_windows(app: &AppHandle, asked: bool) {
             Hand::Take => {
                 // what was there before is kept first: without that nothing is taken
                 let kept = scr::is_ours(&now) || std::fs::write(&backup, serde_json::to_string_pretty(&now).unwrap_or_default()).is_ok();
-                let set = if kept { scr::make().and_then(|path| crate::platform::set_saver(&path, (minutes(after).as_secs() as u32).max(1), lock)) } else { Err("the setting before it couldn't be kept".into()) };
+                let set = if kept { scr::make_or_keep().and_then(|path| crate::platform::set_saver(&path, (minutes(after).as_secs() as u32).max(1), lock)) } else { Err("the setting before it couldn't be kept".into()) };
                 HANDED.store(set.is_ok(), Ordering::Relaxed);
                 match set {
                     Ok(()) => crate::alog!("afterglow: screensaver: Windows starts AfterGlow.scr after {after} min{}", if lock { ", and locks" } else { "" }),
@@ -974,6 +974,9 @@ fn watch_windows(app: &AppHandle, look_around: bool) {
             crate::alog!("afterglow: screensaver: AfterGlow.scr is gone: AfterGlow's own timer starts it");
             HANDED.store(false, Ordering::Relaxed);
             scr::give_back(&dir);
+        } else if !scr_running() {
+            // renews a copy kept from an older AfterGlow (nothing when it's the same)
+            let _ = scr::make();
         }
     }
 }

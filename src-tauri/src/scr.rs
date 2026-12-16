@@ -124,6 +124,19 @@ mod imp {
         Ok(scr)
     }
 
+    /// `make`, but a copy that's there and can't be replaced now (it's on the
+    /// screen: an update or a restart while you're away) stays and does the
+    /// job until `make` can renew it (screensaver.rs looks once a minute)
+    pub fn make_or_keep() -> Result<PathBuf, String> {
+        make().or_else(|e| match path() {
+            Some(scr) if scr.exists() => {
+                crate::alog!("afterglow: screensaver: AfterGlow.scr is in use ({e}): it stays until it can be renewed");
+                Ok(scr)
+            }
+            _ => Err(e),
+        })
+    }
+
     pub fn remove() {
         if let Some(scr) = path() {
             let _ = std::fs::remove_file(scr);

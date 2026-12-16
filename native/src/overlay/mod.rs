@@ -210,6 +210,8 @@ pub struct Shared {
     pub dim: f32,
     /// the screensaver: monitors kept black (its "main only")
     pub blank: Vec<bool>,
+    /// the screensaver's OLED care: the clock and the list wander round their place
+    pub drift: bool,
 }
 
 impl Shared {
@@ -221,6 +223,16 @@ impl Shared {
     pub fn wall_colours(&self, hue: Option<usize>) -> [Rgb; 2] {
         let pair = hue.filter(|_| self.wall == "big-jellyfish").and_then(|h| crate::wallcolours::jelly_hue(&self.tint, h)).unwrap_or_else(|| crate::wallcolours::wall_colours(&self.wall, &self.tint));
         pair.map(|c| c.map(|v| v as f32))
+    }
+}
+
+use layout::drift;
+
+impl Spot {
+    /// How far the screensaver's OLED care has moved what's at `spot`, px
+    fn drift_of(&self, spot: &str, d: f32) -> (f32, f32) {
+        let i = layout::SPOTS.iter().position(|s| *s == spot);
+        i.and_then(|i| self.drifted.get(i)).map_or((0.0, 0.0), |&(x, y)| (x as f32 * d, y as f32 * d))
     }
 }
 
@@ -238,6 +250,8 @@ struct Spot {
     hue: Option<usize>,
     last: f64,
     shift: (i32, i32),
+    /// where the screensaver's OLED care has the clock and the list (whole CSS px, by place)
+    drifted: Vec<(i32, i32)>,
 }
 
 pub struct Overlay {
@@ -296,8 +310,9 @@ impl Overlay {
             rest: false,
             dim: 0.0,
             blank: Vec::new(),
+            drift: false,
         };
-        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0) }).collect();
+        let spots = (0..monitors).map(|_| Spot { clock: Default::default(), corner: Default::default(), board: Default::default(), card: Default::default(), pet: Default::default(), dark: 0.0, paused_since: None, hue: None, last: 0.0, shift: (0, 0), drifted: Vec::new() }).collect();
         Overlay { quads: Quads::new(gpu, format), ty: Type::default(), shared, spots, music: Default::default(), ask, answers, toggle, state: None, look_at: 0.6, show_all: false, covering: false, on_icon: false }
     }
 
@@ -389,6 +404,7 @@ impl Overlay {
                 if let Some(b) = v.get("blank").and_then(|b| b.as_array()) {
                     s.blank = b.iter().map(|x| x.as_bool().unwrap_or(false)).collect();
                 }
+                flag_of(v, "drift", &mut s.drift);
                 if let Some(on) = v.get("on").and_then(|o| o.as_bool()) {
                     // new windows over a screen that's black already (put up again
                     // for other monitors) start black: no flash of the picture
@@ -516,6 +532,9 @@ impl Overlay {
         let mut tools = Tools { gpu, quads: &self.quads, ty: &mut self.ty };
         let mut changed = shift != sp.shift;
         sp.shift = shift;
+        let drifted: Vec<(i32, i32)> = if s.drift { layout::SPOTS.iter().map(|spot| drift(spot, view, epoch_ms() / 1000.0)).collect() } else { Vec::new() };
+        changed |= drifted != sp.drifted;
+        sp.drifted = drifted;
 
         // OLED care's cover: dark while resting, or after a minute paused; lifts as soon as the wallpaper runs
         if paused {
@@ -570,11 +589,13 @@ impl Overlay {
                 items.push(Item { tex: p, x: move_by.0.round(), y: move_by.1.round(), w, h, alpha: 1.0 });
             }
             // (the clock wanders with the picture; the rest stays put, as on the web)
-            sp.clock.items(&mut items, move_by);
+            let by = |spot: &str| sp.drift_of(spot, view.d);
+            let c = by(&self.shared.clock.corner);
+            sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
-            sp.board.items(&mut items);
+            sp.board.items(&mut items, by);
             if self.shared.dim > 0.0 {
                 items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
             }
@@ -630,11 +651,13 @@ impl Overlay {
         let move_by = (sp.shift.0 as f32 * view.d, sp.shift.1 as f32 * view.d);
         if sp.dark < 1.0 {
             // (the clock wanders with the picture; the rest stays put, as on the web)
-            sp.clock.items(&mut items, move_by);
+            let by = |spot: &str| sp.drift_of(spot, view.d);
+            let c = by(&self.shared.clock.corner);
+            sp.clock.items(&mut items, (move_by.0 + c.0, move_by.1 + c.1));
             sp.card.items(&mut items);
             sp.pet.items(&mut items);
             sp.corner.items(&mut items);
-            sp.board.items(&mut items);
+            sp.board.items(&mut items, by);
             if self.shared.dim > 0.0 {
                 items.push(Item { tex: &self.quads.black, x: 0.0, y: 0.0, w, h, alpha: self.shared.dim });
             }

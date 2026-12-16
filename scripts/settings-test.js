@@ -54,7 +54,7 @@ async function screensaver(page, settle) {
   for (const at of ["away", "saver", "off", "back"]) {
     await page.click(`#sv [data-at="${at}"]`);
     await every(at, "#sv-choices .seg button");
-    for (const name of at === "saver" ? ["lights", "names"] : []) {
+    for (const name of at === "saver" ? ["lights", "names", "oled"] : []) {
       for (let i = 0; i < 2; i++) {
         const was = await page.$eval(`#sv [name="${name}"]`, (x) => x.checked);
         await page.click(`#sv [name="${name}"]`);
@@ -62,6 +62,18 @@ async function screensaver(page, settle) {
         if ((await page.$eval(`#sv [name="${name}"]`, (x) => x.checked)) === was) fail(`${here}: the ${name} checkbox didn't change`);
       }
     }
+  }
+  // OLED care on and the screens never off: the screens-off moment says so
+  {
+    await page.click('#sv [data-at="saver"]');
+    if (!(await page.$eval('#sv [name="oled"]', (x) => x.checked))) await page.click('#sv [name="oled"]');
+    await page.click('#sv [data-at="off"]');
+    await page.click('#sv [data-set="off"][data-v="0"]');
+    await settle(50);
+    if (!(await page.$eval("#sv-choices", (x) => x.textContent.includes("best care")))) fail("screensaver: OLED care on and the screens never off, but no note says off is the best care");
+    await page.click('#sv [data-set="off"][data-v="30"]');
+    await page.click('#sv [data-at="saver"]');
+    await page.click('#sv [name="oled"]');
   }
   // the clock: every style, and every option
   await page.click('#sv [data-at="saver"]');

@@ -11,6 +11,29 @@ use super::View;
 /// waiting list under it)
 pub const CENTRE: &str = "centre";
 
+/// Every place the screensaver's clock and list can be
+pub const SPOTS: [&str; 5] = [CENTRE, "top-left", "top-right", "bottom-left", "bottom-right"];
+
+/// The screensaver's OLED care: how far the clock or the list at `spot` has
+/// wandered at `seconds` (whole CSS px). One slow round every ten minutes, so
+/// no pixel stays lit for hours; from a corner only inwards (never off the
+/// screen), in the middle both ways. Everything at one place moves together,
+/// so the clock and the list under it never meet.
+pub fn drift(spot: &str, view: View, seconds: f64) -> (i32, i32) {
+    let i = SPOTS.iter().position(|s| *s == spot).unwrap_or(0) as f64;
+    let r = view.w.min(view.h * 16.0 / 9.0) as f64;
+    let tau = std::f64::consts::TAU;
+    let k = i * 1.2;
+    let (x, y) = ((tau * seconds / 600.0 + k).sin(), (tau * seconds / 840.0 + 2.0 * k).sin());
+    let (dx, dy) = if spot == CENTRE {
+        (x * 0.06 * r, y * 0.035 * r)
+    } else {
+        let (right, bottom) = sides(spot);
+        ((x + 1.0) * 0.035 * r * if right { -1.0 } else { 1.0 }, (y + 1.0) * 0.022 * r * if bottom { -1.0 } else { 1.0 })
+    };
+    (dx.round() as i32, dy.round() as i32)
+}
+
 /// A corner's name ("top-left", "bottom-right" ...): on the right? at the bottom?
 pub fn sides(corner: &str) -> (bool, bool) {
     (corner.ends_with("right"), corner.starts_with("bottom"))
@@ -131,6 +154,33 @@ mod tests {
             assert_eq!(corner_at(v, (10.0, v.h / 2.0), zone), None);
             assert_eq!(corner_at(v, (-1.0, 10.0), zone), None);
             assert_eq!(corner_at(v, (v.w, 10.0), zone), None);
+        }
+    }
+
+    #[test]
+    fn oled_care_moves_things_inwards_and_slowly() {
+        for v in [View { w: 1920.0, h: 1080.0, d: 1.0 }, View { w: 1080.0, h: 1920.0, d: 2.0 }] {
+            let r = v.w.min(v.h * 16.0 / 9.0);
+            let mut moved = 0;
+            let mut last = drift("top-left", v, 0.0);
+            for step in 0..=1200 {
+                let s = step as f64;
+                for spot in SPOTS {
+                    let (x, y) = drift(spot, v, s);
+                    assert!((x as f32).abs() <= 0.07 * r + 1.0 && (y as f32).abs() <= 0.045 * r + 1.0);
+                    if spot != CENTRE {
+                        // only inwards: never off the screen
+                        let (right, bottom) = sides(spot);
+                        assert!(if right { x <= 0 } else { x >= 0 } && if bottom { y <= 0 } else { y >= 0 }, "{spot} {x} {y}");
+                    }
+                }
+                let now = drift("top-left", v, s);
+                // at most a few px a second
+                assert!((now.0 - last.0).abs() <= 3 && (now.1 - last.1).abs() <= 3);
+                moved += (now != last) as usize;
+                last = now;
+            }
+            assert!(moved > 100, "it moves");
         }
     }
 }

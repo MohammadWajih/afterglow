@@ -683,7 +683,7 @@ impl Corner {
 /// action as its label (the web page's .cn-still)
 #[derive(Default)]
 pub struct Board {
-    shown: Vec<(Placed, Haze, (f32, f32))>,
+    shown: Vec<(Placed, Haze, (f32, f32), String)>,
     key: String,
 }
 
@@ -731,7 +731,7 @@ impl Board {
                 if let Some((alpha, blur)) = haze_of(&h.haze) {
                     haze.fit(t, w, hgt, 28.0 * d, 22.0 * d, 36.0 * d, blur * d, alpha);
                 }
-                (Placed::new(t, written), haze, at)
+                (Placed::new(t, written), haze, at, corner)
             })
             .collect();
         true
@@ -739,7 +739,7 @@ impl Board {
 
     /// Where the first of them is: x, y, width, height in px
     pub fn place(&self) -> Option<[f32; 4]> {
-        self.shown.first().map(|(p, _, at)| [at.0, at.1, p.w, p.h])
+        self.shown.first().map(|(p, _, at, _)| [at.0, at.1, p.w, p.h])
     }
 
     /// Nothing shown any more. True when something was.
@@ -748,10 +748,13 @@ impl Board {
         !std::mem::take(&mut self.shown).is_empty()
     }
 
-    pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>) {
-        for (pic, haze, at) in &self.shown {
-            items.extend(haze.item(at.0, at.1, pic.w, pic.h, 1.0));
-            items.push(pic.item(at.0, at.1, 1.0));
+    /// `by`: how far each place's things have been moved (the screensaver's OLED care), px
+    pub fn items<'a>(&'a self, items: &mut Vec<Item<'a>>, by: impl Fn(&str) -> (f32, f32)) {
+        for (pic, haze, at, corner) in &self.shown {
+            let (dx, dy) = by(corner);
+            let (x, y) = ((at.0 + dx).round(), (at.1 + dy).round());
+            items.extend(haze.item(x, y, pic.w, pic.h, 1.0));
+            items.push(pic.item(x, y, 1.0));
         }
     }
 }

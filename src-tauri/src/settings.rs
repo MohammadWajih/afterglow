@@ -255,6 +255,8 @@ fn tidy(mut s: Settings) -> Settings {
     s.deskpet = s.deskpet.clone().tidy();
     s.shortcuts = s.shortcuts.clone().tidy();
     s.screensaver.tidy();
+    // the screensaver's OLED care starts as the desktop's is
+    s.screensaver.oled.get_or_insert(s.oled);
     crate::deskpet::keep_clear(&mut s);
     crate::hover::pet_left(&mut s); // (no corner was free for it)
     if !is_known(&s.wallpaper) {

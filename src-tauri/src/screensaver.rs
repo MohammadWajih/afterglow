@@ -76,6 +76,9 @@ pub struct Prefs {
     pub then_after: u32,
     /// "any" (a key, a click or a move ends it) | "keys" (a key or a click only)
     pub ends: String,
+    /// OLED care: the clock and the list wander round where they were put.
+    /// (Not in the file yet: as OLED care is under performance; settings.rs)
+    pub oled: Option<bool>,
 }
 
 impl Default for Prefs {
@@ -105,6 +108,7 @@ impl Default for Prefs {
             then: "sleep".into(),
             then_after: 30,
             ends: "any".into(),
+            oled: None,
         }
     }
 }
@@ -350,7 +354,7 @@ fn hover_event(p: &Prefs) -> serde_json::Value {
 /// What Settings' picture of it is told: the same as the real one's windows
 #[cfg(any(windows, target_os = "macos"))]
 pub fn events(p: &Prefs) -> [(&'static str, serde_json::Value); 3] {
-    [("clock", clock_event(p)), ("hover", hover_event(p)), ("cover", serde_json::json!({ "on": true, "dim": dim_of(p), "blank": [false] }))]
+    [("clock", clock_event(p)), ("hover", hover_event(p)), ("cover", serde_json::json!({ "on": true, "dim": dim_of(p), "blank": [false], "drift": p.oled == Some(true) }))]
 }
 
 fn dim_of(p: &Prefs) -> f64 {
@@ -416,7 +420,7 @@ pub fn put_up(feed: Feed, p: &Prefs, wall: &str, query: &str, fps: u32, screens:
 #[cfg(any(windows, target_os = "macos"))]
 fn cover_event(p: &Prefs, screens: &Screens, black: bool) -> serde_json::Value {
     let blank: Vec<bool> = screens.iter().map(|&(x, y, ..)| black || (p.monitors == "main" && !(x == 0 && y == 0))).collect();
-    serde_json::json!({ "on": true, "dim": dim_of(p), "blank": blank })
+    serde_json::json!({ "on": true, "dim": dim_of(p), "blank": blank, "drift": p.oled == Some(true) })
 }
 
 /// Fade it to black, or bring the picture back

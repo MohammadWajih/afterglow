@@ -29,7 +29,7 @@ export const DEFAULTS = {
   on: false, after: 10, lock: true, lock_after: 0,
   show: "same", wallpaper: "", turns: [], turn_minutes: 5, options: {}, brightness: "full", monitors: "all",
   clock: "on", clock_at: "centre", clock_style: "heywajih", clock_size: "large", clock_fill: "gradient", clock_hours: "auto", clock_colour: "wallpaper", clock_date: true,
-  waiting: "both", list_at: "top-left", then: "sleep", then_after: 30, ends: "any",
+  waiting: "both", list_at: "top-left", then: "sleep", then_after: 30, ends: "any", oled: false,
 };
 
 // the cursor is hidden while a screensaver runs: what it does to a wallpaper has no place here
@@ -170,7 +170,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
   const standIns = () => (waiting.length ? `${waiting.length === 1 ? "One app is" : `${waiting.length} apps are`} waiting for you now.` : "WhatsApp, Gmail and a job stand in for what's waiting.");
   const SAYS = {
     away: (p) => `Nothing happens for ${mins(p.after)}. A video, call or fullscreen game holds it back.`,
-    saver: (p) => `${inTurn() ? `${p.turns.length} wallpapers take turns, ${p.turn_minutes} min each. ` : ""}${p.waiting === "none" ? "Nothing shows if an app is waiting for you." : standIns()}`,
+    saver: (p) => `${inTurn() ? `${p.turns.length} wallpapers take turns, ${p.turn_minutes} min each. ` : ""}${p.waiting === "none" ? "Nothing shows if an app is waiting for you." : standIns()}${moving() ? ` Drag ${moving().replace(" and ", " or ")} to move.` : ""}`,
     off: (p) => (p.then === "keep" ? "The screens stay on: the screensaver runs until you're back." : `After ${mins(p.then_after)} of screensaver the screens turn off. Any key wakes them.`),
     back: (p) => {
       const how = p.ends === "any" ? "a key or a mouse move" : "a key or a click";
@@ -184,6 +184,8 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     `<div class="seg" role="group" aria-label="${label}">${options.map(([v, t]) => `<button type="button" data-set="${key}" data-v="${v}" aria-pressed="${String(now(key)) === String(v)}">${t}</button>`).join("")}</div>`;
   const row = (label, body) => `<div class="sv-row"><span class="sv-lab">${label}</span><div>${body}</div></div>`;
   const two = (a, b) => `<div class="sv-two">${a}${b}</div>`;
+  // what OLED care moves: whatever would otherwise stay in one place for hours
+  const moving = () => (names() && clockOn() ? "the clock and names" : clockOn() ? "the clock" : names() ? "the names" : "");
   const pic = (id) => `<img alt="" data-pic="${esc(id)}" />`;
   const gridText = (rows) => rows.map((r) => r.map(([c, dim]) => (dim ? `<span class="faint">${esc(c)}</span>` : esc(c))).join("")).join("\n");
   const art = (id, w, h) => {
@@ -209,12 +211,17 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     saver: (p) =>
       row("wallpaper", `<div class="sv-now">${pic(previewWall(p, desktop()))}<b>${wallWords()}</b><button type="button" data-pick="wall" data-cmd="wallpaper">change</button></div>`) +
       row("clock", `<div class="sv-now">${clockOn() ? `<span class="sv-art">${art(p.clock_style, 46, 22)}</span>` : ""}<b>${clockOn() ? p.clock_style : "none"}</b><button type="button" data-pick="clock" data-cmd="clock">change</button></div>`) +
-      row("what's waiting", `<label><input type="checkbox" name="lights" ${lights() ? "checked" : ""} /> as lights</label><label><input type="checkbox" name="names" ${names() ? "checked" : ""} /> by name</label>${names() || clockOn() ? `<small>drag ${names() && clockOn() ? "the clock and the names" : clockOn() ? "the clock" : "the names"} on the picture</small>` : ""}`) +
+      two(
+        row("what's waiting", `<label><input type="checkbox" name="lights" ${lights() ? "checked" : ""} /> as lights</label><label><input type="checkbox" name="names" ${names() ? "checked" : ""} /> by name</label>`),
+        row("OLED care", moving() ? `<label title="They wander slowly round where you put them, one round every 10 minutes, so no pixel stays lit for hours."><input type="checkbox" name="oled" ${p.oled ? "checked" : ""} /> move ${moving()}</label>` : `<small>nothing here stays still</small>`),
+      ) +
       two(
         row("brightness", seg("brightness", [["full", "full"], ["dimmer", "dimmer"], ["dim", "dim"]], "brightness")),
         st.screens.length > 1 ? row("other screens", seg("monitors", [["all", "wallpaper too"], ["main", "black"]], "other screens")) : "",
       ),
-    off: () => row("screens off after", seg("off", [[10, "10"], [30, "30"], [60, "60 min"], [120, "2 h"], [0, "never"]], "screens off after")),
+    off: (p) =>
+      row("screens off after", seg("off", [[10, "10"], [30, "30"], [60, "60 min"], [120, "2 h"], [0, "never"]], "screens off after")) +
+      (p.oled && p.then === "keep" ? `<p class="sv-note">On an OLED, screens off is the best care: with "never" the picture stays lit for as long as you're away.</p>` : ""),
     back: (p) =>
       row("ask for password", seg("password", [[0, "every time"], [1, "after 1"], [5, "5"], [15, "15"], [30, "30 min"], [-1, "never"]], "ask for my password")) +
       lockNote(p) +
@@ -669,7 +676,8 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     if (name === "lights" || name === "names") {
       const [a, b] = name === "lights" ? [checked, names()] : [lights(), checked];
       change({ waiting: a && b ? "both" : a ? "lanterns" : b ? "list" : "none" });
-    } else if (d.optColour) setOpt(d.optColour, value.slice(1));
+    } else if (name === "oled") change({ oled: checked });
+    else if (d.optColour) setOpt(d.optColour, value.slice(1));
     else if ("mine" in d) change({ clock_colour: value });
   });
   // the picture follows while you choose a colour; it's saved once you have

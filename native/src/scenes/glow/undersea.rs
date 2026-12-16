@@ -34,8 +34,8 @@ pub(super) const FOC: f32 = 0.6; // how strongly a curve of the surface focuses 
 pub(super) const STEPS: i32 = 26; // steps along each ray for the shafts
 pub(super) const REACH: f32 = 12.0; // how far they look, water units
 pub(super) const HRMS: f32 = 0.2; // the swells' typical height, to find their crests
-pub(super) const GLX: f32 = 0.24; // a waiting app's band: half-width and half-height, shares of the height
-pub(super) const GLY: f32 = 0.06;
+pub(super) const GLX: f32 = 0.12; // a waiting app's band: half-width and half-height, shares of the height
+pub(super) const GLY: f32 = 0.03;
 /// The shafts' brightest, typically. The mock scaled the shafts by the
 /// brightest on screen each frame (0.39 to 0.69, half the time over 0.48);
 /// a graphics card can't cheaply find that, so this fixed value stands in.

@@ -151,12 +151,13 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
     glint *= fog * (1.0 + 1.2 * fl);
     s *= fog * (1.0 + 0.8 * fl) * (1.0 + 2.0 * rk);
     lum = sky * fog;
-    // waiting apps: the swells' crests passing through the app's band light up in its colour
-    var lampG = 0.0;
+    // waiting apps: no light of their own; the water's own net of light takes
+    // the app's colour over its patch, a little brighter, so it moves with the water
     var lampWash = 0.0;
     var lampCol = vec3f(0.0);
     var hasCol = false;
     var lampW = vec3f(0.0);
+    var lampBoost = 0.0;
     for (var j = 0; j < 8; j++) {
       let L = u.x[17 + j];
       if (L.z <= 0.0) {
@@ -165,20 +166,18 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
       let ex = (px.x - L.x) / (GLX * H);
       let ey = (px.y - L.y) / (GLY * H);
       let e2 = ex * ex + ey * ey;
-      if (e2 > 1.6) {
+      if (e2 > 1.0) {
         continue;
       }
       // one even strength over the whole patch, softening only at its rim
       let wt = (1.0 - smoothstep(0.45, 1.0, e2)) * L.z;
-      let crest = smoothstep(0.15, 0.9, hs / HRMS) * wt;
       let lc = u.x[25 + j].rgb;
-      if (crest > 0.02) {
-        lampG = max(lampG, crest * LAMP);
+      if (wt > 0.25) {
         lampCol = lc;
         hasCol = true;
-        lampWash += crest * 0.16;
       }
-      lampWash += wt * 0.02;
+      lampWash += wt * 0.06;
+      lampBoost = max(lampBoost, wt);
       lampW = lc;
     }
     // the wash: the surface's light, melting into the haze with distance
@@ -190,7 +189,7 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
       wash += rc * rk * 0.06;
     }
     g *= 1.0 + 0.5 * fl;
-    g = max(g, lampG);
+    lum *= 1.0 + BOOST * lampBoost;
     if (hasCol) {
       col = lampCol;
     }

@@ -781,8 +781,9 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
         glint *= fog * (1.0 + 1.2 * fl);
         s *= fog * (1.0 + 0.8 * fl) * (1.0 + 2.0 * rk);
         lum = sky * fog;
-        // waiting apps: the swells' crests passing through the app's band light up in its colour
-        let (mut lamp_g, mut lamp_wash, mut lamp_col, mut lamp_w) = (0.0f32, 0.0f32, None, [0.0f32; 3]);
+        // waiting apps: no light of their own; the water's own net of light takes
+        // the app's colour over its patch, a little brighter, so it moves with the water
+        let (mut lamp_wash, mut lamp_col, mut lamp_w, mut lamp_boost) = (0.0f32, None, [0.0f32; 3], 0.0f32);
         for j in 0..8 {
             let l = x[17 + j];
             if l[2] <= 0.0 {
@@ -790,19 +791,17 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
             }
             let (ex, ey) = ((px[0] - l[0]) / (us::GLX * h), (px[1] - l[1]) / (us::GLY * h));
             let e2 = ex * ex + ey * ey;
-            if e2 > 1.6 {
+            if e2 > 1.0 {
                 continue;
             }
             // one even strength over the whole patch, softening only at its rim
             let wt = (1.0 - smooth(0.45, 1.0, e2)) * l[2];
-            let crest = smooth(0.15, 0.9, hs / us::HRMS) * wt;
             let lc = rgb(x[25 + j]);
-            if crest > 0.02 {
-                lamp_g = lamp_g.max(crest * us::LAMP);
+            if wt > 0.25 {
                 lamp_col = Some(lc);
-                lamp_wash += crest * 0.16;
             }
-            lamp_wash += wt * 0.02;
+            lamp_wash += wt * 0.06;
+            lamp_boost = lamp_boost.max(wt);
             lamp_w = lc;
         }
         // the wash: the surface's light, melting into the haze with distance
@@ -814,7 +813,7 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
             wash = add3(wash, rc, rk * 0.06);
         }
         g *= 1.0 + 0.5 * fl;
-        g = g.max(lamp_g);
+        lum *= 1.0 + us::BOOST * lamp_boost;
         if let Some(lc) = lamp_col {
             col = lc;
         }

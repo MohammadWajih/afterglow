@@ -6,9 +6,9 @@
 //! light. glow/cpu.rs does the same on the CPU.
 //!
 //! A message (for an app with nothing waiting) = a ring of ripples spreading on
-//! the surface, lit in the app's colour. A waiting app = a band of the surface
-//! where the swells' crests light up in its colour; rest the cursor on the band
-//! 0.8 s and it is seen.
+//! the surface, lit in the app's colour. A waiting app = a patch of the surface
+//! where the water's own light takes its colour, a little brighter, so it moves
+//! with the water; rest the cursor on the patch 0.8 s and it is seen.
 
 use super::{Device, Drawn, Draws, Look, Opts, Out, Painter, RAMP, Rest, SIZE, Target, X_LEN, cpu, phases, wave_tables};
 use crate::cpu::Frame;
@@ -34,9 +34,9 @@ pub(super) const FOC: f32 = 0.6; // how strongly a curve of the surface focuses 
 pub(super) const STEPS: i32 = 26; // steps along each ray for the shafts
 pub(super) const REACH: f32 = 12.0; // how far they look, water units
 pub(super) const HRMS: f32 = 0.2; // the swells' typical height, to find their crests
-pub(super) const GLX: f32 = 0.12; // a waiting app's band: half-width and half-height, shares of the height
-pub(super) const GLY: f32 = 0.03;
-pub(super) const LAMP: f32 = 1.2; // a lit crest's light in a band (2.1 drew '#' in the middle)
+pub(super) const GLX: f32 = 0.16; // a waiting app's band: half-width and half-height, shares of the height
+pub(super) const GLY: f32 = 0.04;
+pub(super) const BOOST: f32 = 0.45; // a waiting app's patch: how much brighter the water's own light is there
 /// The shafts' brightest, typically. The mock scaled the shafts by the
 /// brightest on screen each frame (0.39 to 0.69, half the time over 0.48);
 /// a graphics card can't cheaply find that, so this fixed value stands in.
@@ -74,7 +74,7 @@ fn consts() -> String {
         f("HRMS", HRMS),
         f("GLX", GLX),
         f("GLY", GLY),
-        f("LAMP", LAMP),
+        f("BOOST", BOOST),
         f("AREF", AREF),
         f("FLARE", FLARE),
         f("POINT", POINT),

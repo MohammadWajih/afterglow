@@ -153,6 +153,9 @@ mod other {
     pub fn system_saver_minutes() -> Option<u32> {
         None
     }
+    pub fn policy_sets_saver() -> bool {
+        false
+    }
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use other::*;

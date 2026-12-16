@@ -195,6 +195,11 @@ pub fn system_saver_minutes() -> Option<u32> {
     (secs > 0).then_some(secs.div_ceil(60))
 }
 
+/// Windows only: a company policy that decides the screensaver. Never on a Mac.
+pub fn policy_sets_saver() -> bool {
+    false
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

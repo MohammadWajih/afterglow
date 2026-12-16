@@ -105,8 +105,9 @@ pub struct GlowCpu {
     glyphs: Glyphs,
     cells: Vec<Cell>,
     inks: Vec<Ink>,
-    /// under the surface: its light shafts, one in every 2 x 2 cells
-    shafts: Vec<f32>,
+    /// under the surface: its light shafts, one in every 2 x 2 cells (the
+    /// shafts, the waiting apps' beams, which app's beam is strongest)
+    shafts: Vec<[f32; 3]>,
 }
 
 const POINT: f32 = 2.4;
@@ -694,7 +695,7 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
             w[1] + 0.7 * (w[0] * 0.27 - t * 0.05).sin() + 0.3 * (w[0] * 0.71 - w[1] * 0.3 + t * 0.04).sin(),
         ];
         let wr = [ww[0] + 0.14 * (ww[1] * 2.3 + ww[0] * 0.9 + t * 0.3).sin(), ww[1] + 0.14 * (ww[0] * 2.1 - ww[1] * 1.1 - t * 0.25).sin()];
-        let (mut gr, mut vr, mut hs) = ([0.0f32; 2], 0.0f32, 0.0f32);
+        let (mut gr, mut vr) = ([0.0f32; 2], 0.0f32);
         for k in 0..NW {
             let fk = k as f32;
             let mut st = wv.st[k];
@@ -709,9 +710,6 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
                 let v = st * a.cos() * keep;
                 gr[0] += wv.dx[k] * v;
                 gr[1] += wv.dy[k] * v;
-                if k < NSWELL {
-                    hs += st * a.sin() * keep / wv.kk[k];
-                }
             }
             vr += st * st * 0.5 * (1.0 - keep * keep);
         }
@@ -781,29 +779,6 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
         glint *= fog * (1.0 + 1.2 * fl);
         s *= fog * (1.0 + 0.8 * fl) * (1.0 + 2.0 * rk);
         lum = sky * fog;
-        // waiting apps: no light of their own; the water's own net of light takes
-        // the app's colour over its patch, a little brighter, so it moves with the water
-        let (mut lamp_wash, mut lamp_col, mut lamp_w, mut lamp_boost) = (0.0f32, None, [0.0f32; 3], 0.0f32);
-        for j in 0..8 {
-            let l = x[17 + j];
-            if l[2] <= 0.0 {
-                continue;
-            }
-            let (ex, ey) = ((px[0] - l[0]) / (us::GLX * h), (px[1] - l[1]) / (us::GLY * h));
-            let e2 = ex * ex + ey * ey;
-            if e2 > 1.0 {
-                continue;
-            }
-            // one even strength over the whole patch, softening only at its rim
-            let wt = (1.0 - smooth(0.45, 1.0, e2)) * l[2];
-            let lc = rgb(x[25 + j]);
-            if wt > 0.25 {
-                lamp_col = Some(lc);
-            }
-            lamp_wash += wt * 0.06;
-            lamp_boost = lamp_boost.max(wt);
-            lamp_w = lc;
-        }
         // the wash: the surface's light, melting into the haze with distance
         wash = [0, 1, 2].map(|k| haze[k] * (1.0 - fog) * us::HAZE + deep[k] * fog * 0.7 + sky_c[k] * lum * 0.34 + sun_c[k] * glint * 0.12);
         g = glint;
@@ -813,11 +788,6 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
             wash = add3(wash, rc, rk * 0.06);
         }
         g *= 1.0 + 0.5 * fl;
-        lum *= 1.0 + us::BOOST * lamp_boost;
-        if let Some(lc) = lamp_col {
-            col = lc;
-        }
-        wash = add3(wash, lamp_w, lamp_wash);
     } else {
         // the deep: the haze at the horizon, dark quickly below it
         let hz_y = 0.5 * h + us::PITCH.tan() / us::UFOV * h;
@@ -835,16 +805,25 @@ fn undersea(u: &U, c: usize, r: usize) -> Cell {
 }
 
 /// fs_shaft: the light shaft seen along cell (c, r)'s ray, traced from where the swells focus the sunlight
-fn undersea_shaft(u: &U, c: usize, r: usize) -> f32 {
+/// A waiting app's place on the surface (its spot: CSS px on the screen)
+fn app_at(u: &U, l: [f32; 4]) -> [f32; 2] {
+    let d = eye_ray(u, [l[0], l[1]]);
+    let k = us::DEPTH / d[1].max(0.05);
+    [d[0] * k, d[2] * k]
+}
+
+/// fs_shaft: the shafts, the waiting apps' beams, and the strongest beam's app
+fn undersea_shaft(u: &U, c: usize, r: usize) -> [f32; 3] {
     let (x, wv) = (u.x, u.waves);
     let d = eye_ray(u, [(c as f32 + 0.5) * u.cell[0], (r as f32 + 0.5) * u.cell[1]]);
+    let jit = hash3(c as i32, r as i32, 41);
     let sl = rgb(x[10]);
     let tmax = if d[1] > 0.004 { (us::DEPTH / d[1]).min(us::REACH) } else { us::REACH };
     let look = dot3(d, sl);
     let forward = 0.06 + (-(1.0 - look) / 0.3).exp();
-    let jit = hash3(c as i32, r as i32, 41);
     let dt = tmax / us::STEPS as f32;
-    let mut sum = 0.0f32;
+    let (mut sum, mut beam, mut best, mut which) = (0.0f32, 0.0f32, 0.0f32, 0.0f32);
+    let places: Vec<(usize, [f32; 2], f32)> = (0..8).filter(|&j| x[17 + j][2] > 0.0).map(|j| (j, app_at(u, x[17 + j]), x[17 + j][2])).collect();
     for k in 0..us::STEPS {
         let tt = (k as f32 + jit) * dt;
         let p = d.map(|v| v * tt);
@@ -861,16 +840,29 @@ fn undersea_shaft(u: &U, c: usize, r: usize) -> f32 {
         let gg = 1.0 + us::FOC * under * lap;
         let focus = 1.0 / gg.abs().max(0.28);
         let bunch = (focus - 1.05).max(0.0).powf(1.6);
-        sum += bunch * (-(tt + back) * us::FOG * 1.4).exp() * dt;
+        let fade = (-(tt + back) * us::FOG * 1.4).exp() * dt;
+        sum += bunch * fade;
+        for &(j, at, lit) in &places {
+            let dq = [q[0] - at[0], q[1] - at[1]];
+            let near = (-(dq[0] * dq[0] + dq[1] * dq[1]) / us::BEAMR).exp() * lit;
+            if near > 0.02 {
+                let add = near * (1.0 + bunch) * fade;
+                beam += add;
+                if add > best {
+                    (best, which) = (add, j as f32);
+                }
+            }
+        }
     }
-    sum * forward * 0.12
+    [sum * forward * 0.12, beam * (0.3 + forward) * 0.12, which]
 }
+
 
 /// fs_mix: the shafts smoothed into the wash, and the net of light (characters
 /// only where the surface is brighter than round it)
-fn undersea_mix(u: &U, cells: &mut [Cell], shafts: &mut Vec<f32>, cols: usize, rows: usize) {
+fn undersea_mix(u: &U, cells: &mut [Cell], shafts: &mut Vec<[f32; 3]>, cols: usize, rows: usize) {
     let (hc, hr) = (cols.div_ceil(2), rows.div_ceil(2));
-    shafts.resize(hc * hr, 0.0);
+    shafts.resize(hc * hr, [0.0; 3]);
     in_bands(shafts, hc, |r0, band| {
         for (i, v) in band.iter_mut().enumerate() {
             *v = undersea_shaft(u, (i % hc) * 2, (r0 + i / hc) * 2);
@@ -881,14 +873,16 @@ fn undersea_mix(u: &U, cells: &mut [Cell], shafts: &mut Vec<f32>, cols: usize, r
     in_bands(cells, cols, |r0, band| {
         for (i, cell) in band.iter_mut().enumerate() {
             let (c, r) = (i % cols, r0 + i / cols);
-            let (mut a, mut b) = (0.0f32, 0.0f32);
+            let (mut a, mut ab, mut b) = (0.0f32, 0.0f32, 0.0f32);
             for dy in -2i32..=2 {
                 let ry = (r as i32 + dy).clamp(0, rows as i32 - 1) as usize;
                 let wy = (3 - dy.abs()) as f32 / 9.0;
                 for dx in -4i32..=4 {
                     let rx = (c as i32 + dx).clamp(0, cols as i32 - 1) as usize;
                     let wx = (5 - dx.abs()) as f32 / 25.0;
-                    a += wx * wy * shafts[(ry / 2).min(hr - 1) * hc + (rx / 2).min(hc - 1)];
+                    let sh = shafts[(ry / 2).min(hr - 1) * hc + (rx / 2).min(hc - 1)];
+                    a += wx * wy * sh[0];
+                    ab += wx * wy * sh[1];
                     b += lum[ry * cols + rx];
                 }
             }
@@ -896,7 +890,11 @@ fn undersea_mix(u: &U, cells: &mut [Cell], shafts: &mut Vec<f32>, cols: usize, r
             let px = [(c as f32 + 0.5) * u.cell[0], (r as f32 + 0.5) * u.cell[1]];
             let d = eye_ray(u, px);
             let side = if d[1] < 0.0 { (d[1] * 5.0).exp() * 0.35 } else { 0.35 + 0.65 * smooth(0.02, 0.3, d[1]) };
-            let v = us::AREF * (a.max(0.0) / us::AREF).powf(1.0 + us::CLEAR) * us::RAYG * 1.6 * side * (1.0 - 0.8 * smooth(0.66, 0.86, px[1] / u.res[1]));
+            let low = side * (1.0 - 0.8 * smooth(0.66, 0.86, px[1] / u.res[1]));
+            let v = us::AREF * (a.max(0.0) / us::AREF).powf(1.0 + us::CLEAR) * us::RAYG * 1.6 * low;
+            let vb = ab.max(0.0) * us::BEAM * low;
+            let which = (shafts[(r / 2).min(hr - 1) * hc + (c / 2).min(hc - 1)][2] + 0.5) as usize;
+            let beam = rgb(u.x[25 + which.min(7)]);
             let raw = cell[0];
             let mut g = raw[0];
             if raw[3] > 0.5 {
@@ -909,7 +907,7 @@ fn undersea_mix(u: &U, cells: &mut [Cell], shafts: &mut Vec<f32>, cols: usize, r
             cell[0] = [g, raw[1], far, 1.0];
             let ray = rgb(u.x[8]);
             for k in 0..3 {
-                cell[1][k] += ray[k] * v;
+                cell[1][k] += ray[k] * v + beam[k] * vb;
             }
         }
     });

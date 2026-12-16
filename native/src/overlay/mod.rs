@@ -532,7 +532,17 @@ impl Overlay {
         let mut tools = Tools { gpu, quads: &self.quads, ty: &mut self.ty };
         let mut changed = shift != sp.shift;
         sp.shift = shift;
-        let drifted: Vec<(i32, i32)> = if s.drift { layout::SPOTS.iter().map(|spot| drift(spot, view, epoch_ms() / 1000.0)).collect() } else { Vec::new() };
+        let mut drifted: Vec<(i32, i32)> = if s.drift { layout::SPOTS.iter().map(|spot| drift(spot, view, epoch_ms() / 1000.0)).collect() } else { Vec::new() };
+        // the clock and the list wander apart: where they'd meet, both wander less
+        let at = |spot: &str| layout::SPOTS.iter().position(|x| *x == spot);
+        if let (false, Some(c), Some(l), Some(i), Some(j)) = (drifted.is_empty(), sp.clock.place(), sp.board.place(), at(&s.clock.corner), sp.board.spot().and_then(at)) {
+            if i != j {
+                let k = layout::keep_apart(c, drifted[i], l, drifted[j], view.d, 16.0 * view.d);
+                for n in [i, j] {
+                    drifted[n] = ((drifted[n].0 as f32 * k).round() as i32, (drifted[n].1 as f32 * k).round() as i32);
+                }
+            }
+        }
         changed |= drifted != sp.drifted;
         sp.drifted = drifted;
 

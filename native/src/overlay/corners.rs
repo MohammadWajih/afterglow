@@ -742,6 +742,11 @@ impl Board {
         self.shown.first().map(|(p, _, at, _)| [at.0, at.1, p.w, p.h])
     }
 
+    /// Where the first of them is ("centre" or a corner)
+    pub fn spot(&self) -> Option<&str> {
+        self.shown.first().map(|x| x.3.as_str())
+    }
+
     /// Nothing shown any more. True when something was.
     pub fn clear(&mut self) -> bool {
         self.key.clear();

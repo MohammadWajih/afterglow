@@ -81,6 +81,26 @@ pub fn corner_at(view: View, (x, y): (f32, f32), zone: (f32, f32, f32)) -> Optio
     Some(format!("{edge}-{side}"))
 }
 
+/// The clock (`a`, x y w h px) and the list (`b`) each wander (`da`, `db`,
+/// CSS px): how much of it they can do and stay `gap` px apart, from 1 (all
+/// of it) down in small steps. Boxes that meet even standing still are the
+/// layout's business, not the wander's: 1.
+pub fn keep_apart(a: [f32; 4], da: (i32, i32), b: [f32; 4], db: (i32, i32), d: f32, gap: f32) -> f32 {
+    let meets = |k: f32| {
+        let (ax, ay) = (a[0] + da.0 as f32 * d * k, a[1] + da.1 as f32 * d * k);
+        let (bx, by) = (b[0] + db.0 as f32 * d * k, b[1] + db.1 as f32 * d * k);
+        ax < bx + b[2] + gap && bx < ax + a[2] + gap && ay < by + b[3] + gap && by < ay + a[3] + gap
+    };
+    if !meets(1.0) || meets(0.0) {
+        return 1.0;
+    }
+    let mut k = 1.0;
+    while k > 0.0 && meets(k) {
+        k -= 0.02;
+    }
+    k.max(0.0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -182,5 +202,20 @@ mod tests {
             }
             assert!(moved > 100, "it moves");
         }
+    }
+
+    #[test]
+    fn the_clock_and_the_list_never_wander_into_each_other() {
+        // a big clock in the middle and the list in the top left, 30 px apart standing still
+        let (clock, list) = ([400.0, 200.0, 1200.0, 500.0], [40.0, 40.0, 330.0, 200.0]);
+        // apart and wandering apart: all of it
+        assert_eq!(keep_apart(clock, (40, 0), list, (0, 0), 1.0, 16.0), 1.0);
+        // wandering towards each other: only as far as stays 16 px apart
+        let k = keep_apart(clock, (-60, -30), list, (20, 10), 1.0, 16.0);
+        assert!(k < 1.0 && k > 0.0);
+        let gap = (clock[0] - 60.0 * k) - (list[0] + list[2] + 20.0 * k);
+        assert!(gap >= 16.0 && gap < 20.0, "{gap}");
+        // already touching standing still: nothing to do here
+        assert_eq!(keep_apart(clock, (-10, 0), [380.0, 300.0, 100.0, 50.0], (0, 0), 1.0, 16.0), 1.0);
     }
 }

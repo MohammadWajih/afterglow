@@ -1086,6 +1086,9 @@ pub struct State {
     pub system: &'static str,
     /// Apple's own screensaver starts after this many minutes (macOS; None: never)
     pub apple_minutes: Option<u32>,
+    /// macOS turns the screen off after this many minutes, on battery and on
+    /// the charger (None: never): before ours starts, nobody would see it
+    pub display_off: (Option<u32>, Option<u32>),
     /// why it didn't start or stopped ("" when fine)
     pub note: String,
     /// what holds it back right now ("" when nothing)
@@ -1113,6 +1116,10 @@ pub fn screensaver_state(app: AppHandle) -> State {
     State {
         held: if p.on { held().unwrap_or("").to_string() } else { String::new() },
         apple_minutes: crate::platform::system_saver_minutes(),
+        #[cfg(target_os = "macos")]
+        display_off: crate::platform::display_off_minutes(),
+        #[cfg(not(target_os = "macos"))]
+        display_off: (None, None),
         screens: {
             let mut all = host::screens_now(&app);
             all.sort_by_key(|&(x, y, ..)| !(x == 0 && y == 0));

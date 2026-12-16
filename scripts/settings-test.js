@@ -63,6 +63,21 @@ async function screensaver(page, settle) {
       }
     }
   }
+  // a Mac that turns its screen off first: said only when it matters
+  {
+    const said = await page.evaluate(async () => {
+      const { neverSeen, locksSooner } = await import("/src/screensaverpage.js");
+      const p = { after: 5, lock: true, lock_after: 5, then: "sleep" };
+      return {
+        battery: neverSeen(p, [2, 10])?.join(" "),
+        both: neverSeen({ ...p, after: 10 }, [2, 10])?.join(" "),
+        neither: neverSeen({ ...p, after: 1 }, [2, 10]) ?? neverSeen(p, [null, null]),
+        lock: locksSooner(p, [null, 9]),
+        fine: locksSooner(p, [null, 10]) + locksSooner({ ...p, lock_after: 0 }, [2, 2]) + locksSooner({ ...p, lock: false }, [2, 2]) + locksSooner({ ...p, then: "keep" }, [null, 9]),
+      };
+    });
+    if (!said.battery?.startsWith("You won't see it on battery.") || !said.both?.includes("2 min on battery and 10 min on power") || !said.lock.includes("9 min on power") || said.neither || said.fine) fail(`${here}: the screen going off first: ${JSON.stringify(said)}`);
+  }
   // OLED care on and the screens never off: the screens-off moment says so
   {
     await page.click('#sv [data-at="saver"]');

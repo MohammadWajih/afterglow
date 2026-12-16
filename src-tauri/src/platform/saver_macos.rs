@@ -18,6 +18,7 @@
 //                            (then ours steps aside)
 //   session_locked()         the Mac is locked
 //   system_saver_minutes()   when Apple's starts (0 / None: never)
+//   display_off_minutes()    when macOS turns the screen off by itself
 
 use std::ffi::{c_char, c_void, CString};
 
@@ -200,9 +201,41 @@ pub fn policy_sets_saver() -> bool {
     false
 }
 
+/// Minutes without input before macOS turns the screen off: on battery, and
+/// on the charger (None: never, or a Mac without a battery)
+pub fn display_off_minutes() -> (Option<u32>, Option<u32>) {
+    let out = std::process::Command::new("/usr/bin/pmset").args(["-g", "custom"]).output();
+    out.map_or((None, None), |o| display_off_of(&String::from_utf8_lossy(&o.stdout)))
+}
+
+/// What `pmset -g custom` says: a heading for each power source, its settings under it
+fn display_off_of(text: &str) -> (Option<u32>, Option<u32>) {
+    let (mut battery, mut power) = (None, None);
+    let mut on_battery = false;
+    for line in text.lines() {
+        if line.ends_with(':') {
+            on_battery = line.starts_with("Battery");
+        } else if let Some(v) = line.trim().strip_prefix("displaysleep") {
+            let minutes = v.split_whitespace().next().and_then(|n| n.parse().ok()).filter(|&n: &u32| n > 0);
+            *(if on_battery { &mut battery } else { &mut power }) = minutes;
+        }
+    }
+    (battery, power)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn when_the_screen_goes_off_on_battery_and_on_the_charger() {
+        let both = "Battery Power:\n Sleep On Power Button 1\n displaysleep         2\n sleep                1\nAC Power:\n displaysleep         10\n disksleep            10\n";
+        assert_eq!(display_off_of(both), (Some(2), Some(10)));
+        // never, and a Mac mini: no battery
+        assert_eq!(display_off_of("AC Power:\n displaysleep         0\n"), (None, None));
+        assert_eq!(display_off_of("AC Power:\n displaysleep         15 (sleep prevented by caffeinate)\n"), (None, Some(15)));
+        assert_eq!(display_off_of(""), (None, None));
+    }
 
     #[test]
     fn four_letter_codes() {

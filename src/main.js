@@ -314,7 +314,7 @@ function standIn(cmd, a) {
       save();
       return a.on;
     case "screensaver_state":
-      return { prefs: { ...SCREENSAVER_DEFAULTS, ...(s.screensaver ?? {}) }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: 5, note: "", held: "", screens: [[1920, 1080], [1080, 1920]] };
+      return { prefs: { ...SCREENSAVER_DEFAULTS, ...(s.screensaver ?? {}) }, running: false, system: /Mac/.test(navigator.userAgent) ? "mac" : "windows", apple_minutes: 5, display_off: /Mac/.test(navigator.userAgent) ? [2, 10] : [null, null], note: "", held: "", screens: [[1920, 1080], [1080, 1920]] };
     case "set_screensaver":
       s.screensaver = a.prefs;
       return save();

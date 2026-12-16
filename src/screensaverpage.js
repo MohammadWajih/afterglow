@@ -113,13 +113,35 @@ function morph(a, b) {
   children(a, b);
 }
 
+/** A Mac turns the screen off by itself after some minutes, on battery and on
+ * the charger (`off`, null: never). Which of those come within `within`
+ * minutes of your last input, in words: "after 2 min on battery"; "" when none. */
+const screenOff = (off, within) =>
+  [["on battery", off[0]], ["on power", off[1]]].filter(([, m]) => m && m <= within).map(([when, m]) => `${m} min ${when}`).join(" and ");
+
+/** The screen goes off before the screensaver starts: [in short, why], or null */
+export function neverSeen(p, off) {
+  const when = screenOff(off, p.after);
+  if (!when) return null;
+  const where = when.includes(" and ") ? "like this" : when.replace(/^\d+ min /, "");
+  return [`You won't see it ${where}.`, `Your Mac turns the screen off after ${when}, and the screensaver starts after ${p.after} min.`];
+}
+
+/** The screen goes off, and the Mac may lock, within the minutes without a
+ * password: what to say, or "" (a screensaver that keeps the screen on has no such trouble once it runs) */
+export function locksSooner(p, off) {
+  if (!p.lock || !p.lock_after) return "";
+  const when = screenOff(off, p.then === "keep" ? p.after : p.after + p.lock_after - 1);
+  return when ? `Your Mac turns the screen off after ${when} without input, and may ask for your password from then on.` : "";
+}
+
 /** query(options): main.js's, the options as the app takes them */
 export function startScreensaver({ invoke, pics, settings, query }) {
   const page = $("#page-screensaver");
   const root = $("#sv");
   const note = $("#ss-note");
   const mac = /Mac/.test(navigator.userAgent);
-  let st = { prefs: { ...DEFAULTS }, running: false, system: mac ? "mac" : "windows", apple_minutes: null, note: "", held: "", screens: [] };
+  let st = { prefs: { ...DEFAULTS }, running: false, system: mac ? "mac" : "windows", apple_minutes: null, display_off: [null, null], note: "", held: "", screens: [] };
   let waiting = []; // what's really waiting now (hover.rs)
   let at = "away";
   let picking = ""; // "" | wall | clock
@@ -195,13 +217,20 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     return `<pre style="font-size:${px.toFixed(2)}px;font-weight:${d.bold ? 700 : 400}">${gridText(d.rows)}</pre>`;
   };
   const wallWords = () => (st.prefs.show === "same" ? "the same as my desktop" : inTurn() ? `${st.prefs.turns.length} in turn` : nameOf(wall()));
+  const lockSettings = (text) => `<button type="button" class="sv-link" data-open="system">${text}</button>`;
+  const sooner = (p) => {
+    const say = locksSooner(p, st.display_off);
+    return say && `<p class="sv-foot warn">${say} ${lockSettings("open Lock Screen settings")}</p>`;
+  };
   const lockNote = (p) =>
     p.lock && !p.lock_after ? ""
     : p.lock ? `<p class="sv-note">For the first ${p.lock_after} min anyone can get in, as if you'd just stepped away. ${lockKeys()} locks at once.</p>`
     : `<p class="sv-note">The screensaver never locks it, so anyone can get in. ${lockKeys()} still does.</p>`;
   const foot = () => {
-    const open = (text) => `<button type="button" class="sv-link" data-open="system">${text}</button>`;
+    const open = lockSettings;
     if (st.system === "policy") return `<p class="sv-foot warn"><b>Your company sets the screensaver on this PC.</b> AfterGlow shows until theirs starts; their lock stays as it is.</p>`;
+    const dark = neverSeen(st.prefs, st.display_off);
+    if (dark) return `<p class="sv-foot warn"><b>${dark[0]}</b> ${dark[1]} Start it sooner, or keep the screen on for longer. ${open("open Lock Screen settings")}</p>`;
     if (st.system === "mac") return `<p class="sv-foot">${st.apple_minutes ? `Apple's own screensaver starts after ${st.apple_minutes} min. Set it to Never, or it may start first.` : "Apple's own screensaver is set to Never, so AfterGlow's is the one you see."} ${open("open Lock Screen settings")}</p>`;
     if (st.system === "timer") return `<p class="sv-foot">Windows couldn't be given AfterGlow as its screensaver, so AfterGlow starts it by itself while it's running. ${open("open Windows' settings")}</p>`;
     return `<p class="sv-foot">While this is on, AfterGlow is the screensaver in Windows' own settings too. Turning it off puts back what you had. ${open("open Windows' settings")}</p>`;
@@ -225,7 +254,8 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     back: (p) =>
       row("ask for password", seg("password", [[0, "every time"], [1, "after 1"], [5, "5"], [15, "15"], [30, "30 min"], [-1, "never"]], "ask for my password")) +
       lockNote(p) +
-      row("ends with", seg("ends", [["any", "key, click or mouse move"], ["keys", "key or click only"]], "ends with")),
+      row("ends with", seg("ends", [["any", "key, click or mouse move"], ["keys", "key or click only"]], "ends with")) +
+      sooner(p),
   };
 
   // ---- the pickers ----

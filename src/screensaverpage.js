@@ -113,22 +113,27 @@ function morph(a, b) {
   children(a, b);
 }
 
-/** A Mac turns the screen off by itself after some minutes, on battery and on
- * the charger (`off`, null: never). Which of those come within `within`
- * minutes of your last input, in words: "after 2 min on battery"; "" when none. */
-const screenOff = (off, within) =>
-  [["on battery", off[0]], ["on power", off[1]]].filter(([, m]) => m && m <= within).map(([when, m]) => `${m} min ${when}`).join(" and ");
+/** A Mac (or Windows' power plan) turns the screen off by itself after some
+ * minutes, on battery and on the charger (`off`, null: never). Which of those
+ * come within `within` minutes of your last input, in words: "after 2 min on
+ * battery"; "" when none. */
+const screenOff = (off, within, mac = true) =>
+  [["on battery", off[0]], [mac ? "on power" : "plugged in", off[1]]].filter(([, m]) => m && m <= within).map(([when, m]) => `${m} min ${when}`).join(" and ");
 
-/** The screen goes off before the screensaver starts: [in short, why], or null */
-export function neverSeen(p, off) {
-  const when = screenOff(off, p.after);
+/** The screen goes off before the screensaver starts: [in short, why], or null.
+ * `mac`: whose words (Windows: its power plan, which also ends a screensaver) */
+export function neverSeen(p, off, mac = true) {
+  const when = screenOff(off, p.after, mac);
   if (!when) return null;
-  const where = when.includes(" and ") ? "like this" : when.replace(/^\d+ min /, "");
-  return [`You won't see it ${where}.`, `Your Mac turns the screen off after ${when}, and the screensaver starts after ${p.after} min.`];
+  // (with only one of them it's plain: on a PC without a battery, "plugged in" goes without saying)
+  const where = when.includes(" and ") ? "like this" : mac || /battery/.test(when) ? when.replace(/^\d+ min /, "") : "";
+  const who = mac ? "Your Mac turns" : "Windows turns";
+  return [`You won't see it${where ? " " + where : ""}.`, `${who} the screen off after ${when}, and the screensaver starts after ${p.after} min.`];
 }
 
 /** The screen goes off, and the Mac may lock, within the minutes without a
- * password: what to say, or "" (a screensaver that keeps the screen on has no such trouble once it runs) */
+ * password: what to say, or "" (a screensaver that keeps the screen on has no
+ * such trouble once it runs). A Mac only: Windows asks for nothing then. */
 export function locksSooner(p, off) {
   if (!p.lock || !p.lock_after) return "";
   const when = screenOff(off, p.then === "keep" ? p.after : p.after + p.lock_after - 1);
@@ -218,7 +223,9 @@ export function startScreensaver({ invoke, pics, settings, query }) {
   };
   const wallWords = () => (st.prefs.show === "same" ? "the same as my desktop" : inTurn() ? `${st.prefs.turns.length} in turn` : nameOf(wall()));
   const lockSettings = (text) => `<button type="button" class="sv-link" data-open="system">${text}</button>`;
+  const powerSettings = (text) => `<button type="button" class="sv-link" data-open="power">${text}</button>`;
   const sooner = (p) => {
+    if (st.system !== "mac") return "";
     const say = locksSooner(p, st.display_off);
     return say && `<p class="sv-foot warn">${say} ${lockSettings("open Lock Screen settings")}</p>`;
   };
@@ -229,8 +236,9 @@ export function startScreensaver({ invoke, pics, settings, query }) {
   const foot = () => {
     const open = lockSettings;
     if (st.system === "policy") return `<p class="sv-foot warn"><b>Your company sets the screensaver on this PC.</b> AfterGlow shows until theirs starts; their lock stays as it is.</p>`;
-    const dark = neverSeen(st.prefs, st.display_off);
-    if (dark) return `<p class="sv-foot warn"><b>${dark[0]}</b> ${dark[1]} Start it sooner, or keep the screen on for longer. ${open("open Lock Screen settings")}</p>`;
+    const mac = st.system === "mac";
+    const dark = neverSeen(st.prefs, st.display_off, mac);
+    if (dark) return `<p class="sv-foot warn"><b>${dark[0]}</b> ${dark[1]} Start it sooner, or keep the screen on for longer. ${mac ? open("open Lock Screen settings") : powerSettings("open Windows' power settings")}</p>`;
     if (st.system === "mac") return `<p class="sv-foot">${st.apple_minutes ? `Apple's own screensaver starts after ${st.apple_minutes} min. Set it to Never, or it may start first.` : "Apple's own screensaver is set to Never, so AfterGlow's is the one you see."} ${open("open Lock Screen settings")}</p>`;
     if (st.system === "timer") return `<p class="sv-foot">Windows couldn't be given AfterGlow as its screensaver, so AfterGlow starts it by itself while it's running. ${open("open Windows' settings")}</p>`;
     return `<p class="sv-foot">While this is on, AfterGlow is the screensaver in Windows' own settings too. Turning it off puts back what you had. ${open("open Windows' settings")}</p>`;
@@ -657,7 +665,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     if (!b) return;
     const d = b.dataset;
     if (b.id === "sv-play") return play();
-    if (d.open) return attempt(invoke("open_system_saver_settings"), () => {}, note);
+    if (d.open) return attempt(invoke(d.open === "power" ? "open_power_settings" : "open_system_saver_settings"), () => {}, note);
     if (d.late) {
       stopPlay();
       late = d.late === "1";

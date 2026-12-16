@@ -255,6 +255,36 @@ pub fn system_saver_minutes() -> Option<u32> {
     None
 }
 
+/// Minutes without input before the power plan turns the screens off: on
+/// battery, and plugged in (None: never; on battery only with a battery).
+/// Read without an administrator, from the plan in use.
+pub fn display_off_minutes() -> (Option<u32>, Option<u32>) {
+    use windows::core::GUID;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::System::Power::{PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex};
+    // the "Display" group, and its "turn off display after" (seconds)
+    const DISPLAY: GUID = GUID::from_u128(0x7516b95f_f776_4464_8c53_06167f40cc99);
+    const OFF_AFTER: GUID = GUID::from_u128(0x3c0bc021_c8a8_4e07_a973_6b14cbcb2b7e);
+    let minutes = |secs: u32| (secs > 0).then(|| secs.div_ceil(60));
+    unsafe {
+        let mut scheme: *mut GUID = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut scheme).is_err() || scheme.is_null() {
+            return (None, None);
+        }
+        let (mut plugged, mut battery) = (0u32, 0u32);
+        let plugged_ok = PowerReadACValueIndex(None, Some(scheme), Some(&DISPLAY), Some(&OFF_AFTER), &mut plugged).is_ok();
+        let battery_ok = PowerReadDCValueIndex(None, Some(scheme), Some(&DISPLAY), Some(&OFF_AFTER), &mut battery) == 0;
+        let _ = LocalFree(Some(HLOCAL(scheme as _)));
+        let battery = if battery_ok && crate::platform::has_battery() { minutes(battery) } else { None };
+        (battery, if plugged_ok { minutes(plugged) } else { None })
+    }
+}
+
+/// Settings → screensaver's "open Windows' power settings"
+pub fn open_power_settings() -> std::io::Result<()> {
+    std::process::Command::new("explorer.exe").arg("ms-settings:powersleep").spawn().map(|_| ())
+}
+
 // ---- Windows' screensaver setting ----
 
 const DESKTOP: PCWSTR = w!(r"Control Panel\Desktop");

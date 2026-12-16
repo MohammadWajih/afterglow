@@ -1116,9 +1116,9 @@ pub fn screensaver_state(app: AppHandle) -> State {
     State {
         held: if p.on { held().unwrap_or("").to_string() } else { String::new() },
         apple_minutes: crate::platform::system_saver_minutes(),
-        #[cfg(target_os = "macos")]
+        #[cfg(any(windows, target_os = "macos"))]
         display_off: crate::platform::display_off_minutes(),
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(not(any(windows, target_os = "macos")))]
         display_off: (None, None),
         screens: {
             let mut all = host::screens_now(&app);
@@ -1169,6 +1169,16 @@ pub fn open_system_saver_settings() -> Result<(), String> {
     #[cfg(not(any(windows, target_os = "macos")))]
     let r: std::io::Result<()> = Err(std::io::Error::other("not on this system"));
     r.map(|_| ()).map_err(|e| e.to_string())
+}
+
+/// Settings → screensaver's "open Windows' power settings" (where the screens
+/// are turned off after some minutes; a Mac's are with its Lock Screen settings)
+#[tauri::command]
+pub fn open_power_settings() -> Result<(), String> {
+    #[cfg(windows)]
+    return crate::platform::open_power_settings().map_err(|e| e.to_string());
+    #[cfg(not(windows))]
+    open_system_saver_settings()
 }
 
 #[cfg(test)]

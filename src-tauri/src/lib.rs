@@ -102,6 +102,7 @@ pub fn run() {
             screensaver::set_screensaver,
             screensaver::start_screensaver,
             screensaver::open_system_saver_settings,
+            screensaver::open_power_settings,
             settings::set_wallpaper,
             settings::set_favourite,
             settings::set_fps,

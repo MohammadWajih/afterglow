@@ -78,6 +78,15 @@ async function screensaver(page, settle) {
     });
     if (!said.battery?.startsWith("You won't see it on battery.") || !said.both?.includes("2 min on battery and 10 min on power") || !said.lock.includes("9 min on power") || said.neither || said.fine) fail(`${here}: the screen going off first: ${JSON.stringify(said)}`);
   }
+  // Windows' power plan the same, in its own words
+  {
+    const said = await page.evaluate(async () => {
+      const { neverSeen } = await import("/src/screensaverpage.js");
+      const p = { after: 10, lock: true, lock_after: 15, then: "sleep" };
+      return { desk: neverSeen(p, [null, 10], false)?.join(" "), laptop: neverSeen(p, [5, 15], false)?.join(" "), later: neverSeen(p, [null, 15], false) };
+    });
+    if (said.desk !== "You won't see it. Windows turns the screen off after 10 min plugged in, and the screensaver starts after 10 min." || !said.laptop?.startsWith("You won't see it on battery. Windows turns the screen off after 5 min on battery") || said.later) fail(`${here}: Windows turning the screen off first: ${JSON.stringify(said)}`);
+  }
   // OLED care on and the screens never off: the screens-off moment says so
   {
     await page.click('#sv [data-at="saver"]');

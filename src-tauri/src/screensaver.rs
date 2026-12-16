@@ -666,6 +666,8 @@ pub fn start_loop(app: &AppHandle) {
                 continue;
             }
             std::thread::sleep(Duration::from_secs(1));
+            #[cfg(windows)]
+            watch_gone(&p);
             // the PC slept (or its clock was changed): counted from now
             let slept = clock.elapsed().map_or(true, |d| d > Duration::from_secs(10));
             clock = std::time::SystemTime::now();
@@ -1001,6 +1003,9 @@ fn switch_off(app: &AppHandle, why: &str) {
 
 /// When AfterGlow.scr last asked
 static SCR_ASKED: Mutex<Option<Instant>> = Mutex::new(None);
+/// When it started asking, this time: kept after it's gone until you're
+/// back, for `watch_gone`
+static SCR_SINCE: Mutex<Option<Instant>> = Mutex::new(None);
 static SCR_BLACK: AtomicBool = AtomicBool::new(false);
 /// Reactions since then, numbered, for it to fetch
 static SAID: Mutex<(u64, std::collections::VecDeque<(u64, serde_json::Value)>)> = Mutex::new((0, std::collections::VecDeque::new()));
@@ -1010,6 +1015,34 @@ fn scr_running() -> bool {
     SCR_ASKED.lock().unwrap_or_else(|p| p.into_inner()).is_some_and(|t| t.elapsed() < Duration::from_millis(3500))
 }
 
+/// AfterGlow.scr gone while nobody touched the PC: Windows ends a screensaver
+/// when the screens power off (ours after a while, or its power plan), before
+/// it can ask for the password. The lock is then this app's: still away when
+/// it's due, lock (back before then: nothing).
+#[cfg(windows)]
+fn watch_gone(p: &Prefs) {
+    let mut since = SCR_SINCE.lock().unwrap_or_else(|p| p.into_inner());
+    let Some(started) = *since else { return };
+    if scr_running() {
+        return;
+    }
+    let ran = started.elapsed();
+    // (no input since it started; a few seconds' slack for the clocks)
+    let away = crate::platform::idle_seconds() + 5.0 >= ran.as_secs_f64();
+    if !away || !p.lock || crate::platform::session_locked() {
+        *since = None;
+        return;
+    }
+    if p.lock_due(ran) {
+        *since = None;
+        drop(since);
+        crate::alog!("afterglow: screensaver ended while you were away (the screens went off?): locking, as its password asks");
+        if !lock_now() {
+            crate::alog!("afterglow: couldn't lock");
+        }
+    }
+}
+
 /// What's waiting, and the reactions after number `since`
 #[cfg(windows)]
 pub fn live(app: &AppHandle, since: Option<u64>, black: bool) -> serde_json::Value {
@@ -1017,6 +1050,7 @@ pub fn live(app: &AppHandle, since: Option<u64>, black: bool) -> serde_json::Val
     SCR_BLACK.store(black, Ordering::Relaxed);
     *SCR_ASKED.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
     if first {
+        *SCR_SINCE.lock().unwrap_or_else(|p| p.into_inner()) = Some(Instant::now());
         crate::alog!("afterglow: screensaver on (Windows')");
         host::apply_pause(app);
     }

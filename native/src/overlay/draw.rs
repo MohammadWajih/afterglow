@@ -18,6 +18,11 @@ pub fn mix(a: Rgb, b: Rgb, k: f32) -> Rgb {
     [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k]
 }
 
+/// A blur at least twice this wide is done on a smaller picture, so that
+/// the smaller one's blur is still this wide (`Bitmap::blurred`): a narrower
+/// one is drawn as it always was, a wider one within a few hundredths of it.
+const WIDE_SIGMA: f32 = 6.0;
+
 /// A picture: 4 numbers a pixel (red, green, blue times alpha, each 0..1, and alpha)
 #[derive(Clone)]
 pub struct Bitmap {
@@ -71,8 +76,62 @@ impl Bitmap {
         }
     }
 
-    /// This picture blurred (a gaussian of `sigma` pixels)
+    /// This picture blurred (a gaussian of `sigma` pixels). A wide blur is
+    /// done on a smaller copy and stretched back: it leaves no detail a few
+    /// pixels wide anyway, and at full size its cost grows with the picture
+    /// times the width (the screensaver's big clock on a Retina screen took
+    /// over half a second, every second).
     pub fn blurred(&self, sigma: f32) -> Bitmap {
+        let by = (sigma / WIDE_SIGMA).floor() as usize;
+        if by < 2 {
+            return self.blurred_whole(sigma);
+        }
+        self.smaller(by).blurred_whole(sigma / by as f32).larger(self.w, self.h, by)
+    }
+
+    /// One pixel for every `by` x `by` of this picture: their mean (past the edge is empty)
+    fn smaller(&self, by: usize) -> Bitmap {
+        let mut out = Bitmap::new(self.w.div_ceil(by), self.h.div_ceil(by));
+        for y in 0..self.h {
+            for x in 0..self.w {
+                let (from, to) = ((y * self.w + x) * 4, (y / by * out.w + x / by) * 4);
+                for c in 0..4 {
+                    out.px[to + c] += self.px[from + c];
+                }
+            }
+        }
+        let share = 1.0 / (by * by) as f32;
+        out.px.iter_mut().for_each(|v| *v *= share);
+        out
+    }
+
+    /// This picture `by` times as large, cut to `w` x `h`: each pixel between
+    /// the four nearest of this one (the opposite of `smaller`)
+    fn larger(&self, w: usize, h: usize, by: usize) -> Bitmap {
+        // where a large pixel's middle falls among the small ones' middles: the two it is between, and how far along
+        let between = |at: usize, n: usize| {
+            let v = ((at as f32 + 0.5) / by as f32 - 0.5).clamp(0.0, (n - 1) as f32);
+            (v as usize, (v as usize + 1).min(n - 1), v.fract())
+        };
+        let mut out = Bitmap::new(w, h);
+        for y in 0..h {
+            let (y0, y1, ky) = between(y, self.h);
+            for x in 0..w {
+                let (x0, x1, kx) = between(x, self.w);
+                let at = |x: usize, y: usize| (y * self.w + x) * 4;
+                let (a, b, c, d) = (at(x0, y0), at(x1, y0), at(x0, y1), at(x1, y1));
+                let to = (y * w + x) * 4;
+                for i in 0..4 {
+                    let (top, low) = (self.px[a + i] + (self.px[b + i] - self.px[a + i]) * kx, self.px[c + i] + (self.px[d + i] - self.px[c + i]) * kx);
+                    out.px[to + i] = top + (low - top) * ky;
+                }
+            }
+        }
+        out
+    }
+
+    /// The blur itself, on every pixel
+    fn blurred_whole(&self, sigma: f32) -> Bitmap {
         if sigma < 0.3 {
             return self.clone();
         }
@@ -466,6 +525,30 @@ mod tests {
                 assert_eq!((g.h, g.top, g.left), (48, -30, -1), "{c}: the box both systems share");
                 assert_eq!(g.cover.len(), g.w * g.h);
             }
+        }
+    }
+
+    /// A wide blur done on a smaller picture looks like the one done on
+    /// every pixel, and a narrow one is still done on every pixel
+    #[test]
+    fn a_wide_blur_on_a_smaller_picture_looks_the_same() {
+        // letters' strokes: bars and a box, off the grid of any smaller picture
+        let mut b = Bitmap::new(403, 229);
+        b.rect(151.0, 60.0, 163.0, 170.0, WHITE, 1.0);
+        b.rect(151.0, 60.0, 250.0, 71.0, [255.0, 60.0, 0.0], 0.6);
+        b.rect(238.0, 60.0, 251.0, 171.0, WHITE, 1.0);
+        for sigma in [12.0f32, 24.0, 33.0] {
+            let (quick, whole) = (b.blurred(sigma), b.blurred_whole(sigma));
+            assert_eq!((quick.w, quick.h), (whole.w, whole.h));
+            let peak = whole.px.iter().fold(0.0f32, |m, v| m.max(*v));
+            let off = quick.px.iter().zip(&whole.px).fold(0.0f32, |m, (a, b)| m.max((a - b).abs()));
+            assert!(off < peak * 0.03, "sigma {sigma}: off by {off} of a peak of {peak}");
+            // as much light in all
+            let (sum, all): (f32, f32) = (quick.px.iter().sum(), whole.px.iter().sum());
+            assert!((sum - all).abs() < all * 0.01, "sigma {sigma}: {sum} of {all}");
+        }
+        for sigma in [2.0f32, 8.0, 11.9] {
+            assert!(b.blurred(sigma).px == b.blurred_whole(sigma).px, "sigma {sigma} is drawn as before");
         }
     }
 

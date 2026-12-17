@@ -68,6 +68,8 @@ Get the `.dmg` or `.exe` from the [latest release](https://github.com/wajenaqv/a
 | --- | --- |
 | a message arrives | lights up in that app's colour |
 | it's still waiting | stays lit until you've seen it |
+| you step away | becomes your screensaver, with what's waiting still lit |
+| a coding agent needs you | your desk pet asks, from its corner |
 | you were away | replays what you missed when you're back |
 | Do Not Disturb is on (Windows) | stays calm, and replays after |
 | a game goes fullscreen, windows cover it, or you're on battery | pauses |
@@ -88,6 +90,36 @@ Each wallpaper reacts in its own way. Every app starts switched off; you choose 
 - **Two signals.** Every app comes down to two things: something new, and how many are waiting.
 - **Your rules.** For each app: allow or block it, light up or flash, in its own colour or one you pick.
 - **Easy on your computer.** Drawn on the graphics card, and paused when you can't see it.
+
+## ☾ Screensaver
+
+<p align="center"><img src="assets/readme/screensaver.gif" alt="The screensaver: shimmer with the waiting list and three coloured lights, then the clock and the list moved around on satin, then planet and marble with only a small clock" width="100%"></p>
+
+Step away and your wallpaper fills every monitor. Whatever is waiting stays lit, so you can tell from across the room if something needs you. A key, a click or a move brings your desktop back.
+
+- **Your layout**: put the clock and the waiting list in any corner and size them, or switch them off and just enjoy the view
+- **Any wallpaper, any clock**, or a different wallpaper each time
+- **Screens off** after a while, and your password when you come back, if you want it
+- **On Windows** it's Windows' own screensaver; **on a Mac** AfterGlow keeps the time itself
+
+Switch it on in **Settings → screensaver**. It shows your own screens through the four moments: you step away, the screensaver, the screens off, you're back.
+
+## ◕ Desk pets
+
+```text
+                                                 .---.
+ /\_/\        __          .---.     [o_o]      .' .:. `.
+(=o.o=)~    <(o )___     ( o o )    /|_|\    . | :(o): | .
+ > w <       ( ._>  /    (  _  )     | |       `. ':' .'
+( u u )       `----'      `---'     _| |_        `---'
+cat         duck         blob       robot    aftey
+```
+
+<p align="center"><img src="assets/readme/deskpet.gif" alt="The cat in the corner of the wallpaper types while Claude runs, then turns amber and asks: claude needs you" width="100%"></p>
+
+A tiny ASCII friend that lives in a corner of your wallpaper and watches your coding agents. It types while they work, dances when they're done and asks when one needs you. Rest the cursor on it to see what's waiting; click it and that agent's window comes forward (Windows).
+
+Pick yours in **Settings → corners → desk pet**, and connect your agents in **Settings → agents**.
 
 ## ⚙ Make it yours
 
@@ -116,7 +148,7 @@ A build, a render, a coding agent: it lights up green when it's done, red when i
 aglow cargo build
 ```
 
-While a job runs, AfterGlow can keep the computer awake.
+A job can tell you through the edge light, the desk pet or both (**Settings → jobs**). On Windows the pet steps out above your windows when a job needs you. While a job runs, AfterGlow can keep the computer awake.
 
 ### Send your own signals
 

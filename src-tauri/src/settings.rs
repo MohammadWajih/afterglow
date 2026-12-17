@@ -32,7 +32,7 @@ use crate::tray;
 
 /// The wallpapers: (id, name in the tray). Each is a scene in native/src/scenes.rs.
 /// Keep in sync with src/wallpapers/catalog.js.
-pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("undersea", "Under the surface"), ("silk", "Silk"), ("drape", "Drape"), ("marble", "Marble"), ("satin", "Satin"), ("blackcat", "Cat"), ("planet", "Planet"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("dashboard", "Dashboard"), ("blackhole", "Black hole"), ("eventhorizon", "Event horizon")];
+pub const WALLPAPERS: &[(&str, &str)] = &[("jellyfish", "Jellyfish"), ("big-jellyfish", "Big jellyfish"), ("clock", "Clock"), ("shimmer", "Shimmer"), ("pond", "Pond"), ("undersea", "Under the surface"), ("silk", "Silk"), ("drape", "Drape"), ("marble", "Marble"), ("satin", "Satin"), ("blackcat", "Cat"), ("planet", "Planet"), ("worldmap", "World map"), ("ink", "Ink"), ("currents", "Currents"), ("magnet", "Magnet"), ("paws", "Paw prints"), ("sakura", "Sakura"), ("constellation", "Constellation"), ("silicon", "Stacked chips"), ("silicon-processor", "Processor"), ("silicon-dark", "In the dark"), ("circuit", "Circuit board"), ("attractor", "Attractor"), ("impossible", "Impossible"), ("radar", "Radar"), ("cloudsea", "Cloud sea"), ("startrails", "Star trails"), ("dashboard", "Dashboard"), ("eventhorizon", "Event horizon")];
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
@@ -197,6 +197,36 @@ impl Settings {
     }
 }
 
+/// Wallpapers taken out of the app, and what shows instead for anyone who had
+/// one: showing, starred, in rotation or in the screensaver. Their code stays
+/// in native/, so listing one again in WALLPAPERS brings it back. A wallpaper
+/// taken out without a replacement here simply drops out of those lists (and
+/// the default shows instead).
+pub const RETIRED: &[(&str, &str)] = &[("blackhole", "eventhorizon")];
+
+/// A saved wallpaper id as this version knows it: a retired one's replacement
+pub fn current(id: &str) -> &str {
+    RETIRED.iter().find(|(old, _)| *old == id).map_or(id, |(_, new)| new)
+}
+
+/// Every saved mention of a retired wallpaper becomes its replacement
+fn retire(s: &mut Settings) {
+    fn swap(id: &mut String) {
+        let new = current(id);
+        if new != id {
+            *id = new.to_string();
+        }
+    }
+    swap(&mut s.wallpaper);
+    s.favourites.iter_mut().for_each(swap);
+    s.rotate.walls.iter_mut().for_each(swap);
+    swap(&mut s.screensaver.wallpaper);
+    s.screensaver.turns.iter_mut().for_each(swap);
+    // rotation: each wallpaper once, and only those this version has
+    let mut seen: Vec<String> = Vec::new();
+    s.rotate.walls.retain(|w| is_known(w) && !seen.contains(w) && { seen.push(w.clone()); true });
+}
+
 pub fn is_known(id: &str) -> bool {
     WALLPAPERS.iter().any(|(w, _)| *w == id)
 }
@@ -249,6 +279,7 @@ fn tidy(mut s: Settings) -> Settings {
     crate::apps::migrate(&mut s);
     move_scramble(&mut s);
     split_listings(&mut s);
+    retire(&mut s);
     s.edge = s.edge.tidy();
     s.jobs = s.jobs.tidy();
     s.now_playing = s.now_playing.clone().tidy(&s.clock.corner);
@@ -488,6 +519,25 @@ mod tests {
         assert_eq!(super::starred(s(&["whirlpool", "pond"]), "ink", true), s(&["pond", "ink"]));
     }
 
+    /// Someone whose wallpaper was taken out of the app: it moves to its
+    /// replacement wherever it was named, and nothing is left pointing at it
+    #[test]
+    fn a_retired_wallpaper_moves_to_its_replacement_everywhere() {
+        let mut s = Settings { wallpaper: "blackhole".into(), favourites: vec!["blackhole".into(), "eventhorizon".into(), "satin".into()], ..Settings::default() };
+        s.rotate.walls = vec!["blackhole".into(), "satin".into(), "eventhorizon".into(), "gone".into()];
+        s.screensaver.wallpaper = "blackhole".into();
+        s.screensaver.turns = vec!["blackhole".into(), "eventhorizon".into(), "ink".into()];
+        let s = tidy(s);
+        assert_eq!(s.wallpaper, "eventhorizon");
+        assert_eq!(s.favourites, vec!["eventhorizon".to_string(), "satin".to_string()]);
+        assert_eq!(s.rotate.walls, vec!["eventhorizon".to_string(), "satin".to_string()]);
+        assert_eq!(s.screensaver.wallpaper, "eventhorizon");
+        assert_eq!(s.screensaver.turns, vec!["eventhorizon".to_string(), "ink".to_string()]);
+        // one taken out with no replacement: the default
+        assert_eq!(tidy(Settings { wallpaper: "gone".into(), ..Settings::default() }).wallpaper, Settings::default().wallpaper);
+        assert!(!is_known("blackhole") && is_known("eventhorizon"));
+    }
+
     #[test]
     fn split_listings_moves_saved_choices() {
         let mut s = super::Settings::default();
@@ -671,9 +721,11 @@ mod migration {
         walls.dedup();
         assert_eq!(walls.len(), 25);
         for w in &walls {
-            assert!(is_known(w), "0.1.24's {w} is gone: a saved choice of it would fall back to jellyfish");
+            // still offered, or taken out with a replacement that shows instead
+            let now = current(w);
+            assert!(is_known(now), "0.1.24's {w} is gone with no replacement: a saved choice of it would fall back to jellyfish");
             let s = load_text(&format!(r#"{{"wallpaper": "{w}"}}"#));
-            assert_eq!(&s.wallpaper, w);
+            assert_eq!(s.wallpaper, now);
         }
     }
 
@@ -684,7 +736,9 @@ mod migration {
             let s = load_text(&text);
             // silk's shape and silicon's board became listings of their own
             let moved = (w == "silk" && key == "shape") || (w == "silicon" && key == "board");
-            if !moved {
+            // a retired wallpaper keeps its saved options (it can come back), but
+            // what shows is its replacement, with that one's own
+            if !moved && is_known(&w) {
                 assert_eq!(s.options[&w].get(&key), Some(&value), "{w} {key}={value}");
                 assert!(s.query().contains(&format!("{key}={value}")), "{w} {key}={value} isn't told to the wallpaper");
             }

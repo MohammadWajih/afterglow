@@ -26,7 +26,7 @@ fn main() {
     let num = |i: usize, d: u32| args.get(i).and_then(|v| v.parse().ok()).unwrap_or(d);
     let (cards, w, h, secs) = (num(0, 8) as usize, num(1, 480), num(2, 270), num(3, 8) as f64);
     // a mix of the heavier and lighter wallpapers, as a page of cards would show
-    const WALLS: [&str; 30] = ["blackcat", "jellyfish", "satin", "radar", "dashboard", "clock", "silk", "constellation", "attractor", "pond", "undersea", "big-jellyfish", "marble", "planet", "shimmer", "cloudsea", "paws", "impossible", "silicon", "silicon-processor", "silicon-dark", "circuit", "currents", "magnet", "sakura", "blackhole", "startrails", "drape", "ink", "worldmap"];
+    const WALLS: [&str; 31] = ["eventhorizon", "blackcat", "jellyfish", "satin", "radar", "dashboard", "clock", "silk", "constellation", "attractor", "pond", "undersea", "big-jellyfish", "marble", "planet", "shimmer", "cloudsea", "paws", "impossible", "silicon", "silicon-processor", "silicon-dark", "circuit", "currents", "magnet", "sakura", "blackhole", "startrails", "drape", "ink", "worldmap"];
 
     let (mem0, ws0) = memory_mb();
     let made = Instant::now();

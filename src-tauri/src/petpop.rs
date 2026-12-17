@@ -9,7 +9,8 @@
 // it brings that job's window forward (jobs::open).
 //
 // Only when the pet is how jobs tell you (Settings → jobs: desk pet, or
-// both; jobs::tells), and never over a fullscreen app, while AfterGlow is
+// both; jobs::tells), and never over the lock screen, a screensaver or a
+// fullscreen app, while AfterGlow is
 // paused by hand or quiet, in Do Not Disturb (with its switch on), while
 // OLED care rests the screen, or while nobody is at the computer: news
 // from meanwhile steps out once you're back. Where the desktop shows in
@@ -57,6 +58,11 @@ fn allowed(app: &AppHandle) -> bool {
     let host = app.state::<Host>();
     let quiet_dnd = host.settings.lock().unwrap().quiet_dnd;
     crate::jobs::tells(app).pet
+        // never over the lock screen or a screensaver: on Windows 11 the lock
+        // screen is an app on the ordinary desktop, and the pet, always on top,
+        // stood over it and took the clicks and keys meant for it
+        && !crate::platform::session_locked()
+        && !crate::platform::system_saver_running()
         && !crate::platform::fullscreen_app_in_front()
         && !host.user_paused.load(std::sync::atomic::Ordering::Relaxed)
         && !crate::host::resting_now(app)

@@ -6,7 +6,7 @@
 // paw prints, star colours) fade from one into the next; a hue per digit was
 // tried and looked like blocks of colour.
 
-import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA } from "./palettes.js";
+import { TINTS, PAWS, CLOUDS, SHIMMER, SAKURA, CONSTELLATION, STARTRAILS, STAR_COOL, STAR_HOT, BLACKHOLE, CURRENTS, MAGNET, ATTRACTOR, SILK, MARBLE, SATIN, PHOSPHORS, drapeTint, PLANET, INK, WORLDMAP, BLACKCAT, UNDERSEA, EVENTHORIZON } from "./palettes.js";
 
 const bytes = (c) => c.map((v) => Math.round(v * 255)); // from 0-1
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -77,6 +77,11 @@ const WALLS = {
     // the hot inner edge into the glowing gas
     const { heat } = BLACKHOLE[tint] ?? BLACKHOLE.fire;
     return [bytes(heat[3]), readable(bytes(heat[1]))];
+  },
+  eventhorizon: (tint) => {
+    // the hot pink of the inner gas into its violet
+    const { stops } = EVENTHORIZON[tint] ?? EVENTHORIZON.natural;
+    return [bytes(stops[3]), readable(bytes(stops[2]))];
   },
   planet: (tint) => {
     // the globe's top colour into its bottom one

@@ -69,7 +69,10 @@ pub(crate) fn context() -> tauri::Context<tauri::Wry> {
 pub fn run() {
     let context = context();
     logfile::init(env!("CARGO_PKG_VERSION"), &context.config().identifier);
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(target_os = "macos")]
+    let builder = builder.menu(tray::app_menu);
+    builder
         // A second launch just opens the settings window of the running one,
         // instead of stacking a second set of wallpapers
         // (not at once: this can arrive while the first one is still starting)
@@ -102,6 +105,7 @@ pub fn run() {
             screensaver::set_screensaver,
             screensaver::start_screensaver,
             screensaver::open_system_saver_settings,
+            screensaver::open_power_settings,
             settings::set_wallpaper,
             settings::set_favourite,
             settings::set_fps,
@@ -232,6 +236,11 @@ pub fn run() {
             // rebuilt) never quits AfterGlow; only Quit in the tray does
             // (that one comes with an exit code)
             tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
+            // macOS: opened again while it runs (Applications, Spotlight, the
+            // Dock). No second launch comes of that, as on Windows: the one
+            // running is told, and opens Settings just the same
+            #[cfg(target_os = "macos")]
+            tauri::RunEvent::Reopen { .. } => tray::show_settings_soon(app, ""),
             // Leave the normal desktop wallpaper behind when quitting
             tauri::RunEvent::Exit => {
                 crate::alog!("afterglow: exiting");

@@ -171,6 +171,21 @@ pub fn atlas_pixels_around(d: &Dims, glyphs: &str, font: &[u8], pad: usize) -> A
             }
             continue;
         }
+        // the big round dot is not in the bundled font either (a browser takes it
+        // from another font): drawn here as a disc, centred where '•' has its ink
+        if chr == '●' {
+            let m = font.metrics('•', px);
+            let (cx, cy) = (m.xmin as f32 + m.width as f32 / 2.0 + pad as f32, (baseline - m.ymin - m.height as i32) as f32 + m.height as f32 / 2.0);
+            let r = 0.22 * px;
+            for y in 0..slot_h {
+                for x in 0..slot_w {
+                    let d = (x as f32 + 0.5 - cx).hypot(y as f32 + 0.5 - cy);
+                    let v = (r + 0.5 - d).clamp(0.0, 1.0);
+                    pixels[y * aw + slot * slot_w + x] = (v * 255.0).round() as u8;
+                }
+            }
+            continue;
+        }
         if d.fill {
             // A canvas stretches the outline and then fills it, so its edges
             // stay sharp. Stretching the bitmap instead (reading between its

@@ -34,7 +34,7 @@ use windows::Win32::System::Registry::{
     RRF_RT_REG_QWORD, RRF_RT_REG_SZ,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    SystemParametersInfoW, SPIF_SENDCHANGE, SPIF_UPDATEINIFILE, SPI_SETSCREENSAVEACTIVE, SPI_SETSCREENSAVESECURE, SPI_SETSCREENSAVETIMEOUT,
+    SystemParametersInfoW, SPIF_UPDATEINIFILE, SPI_SETSCREENSAVEACTIVE, SPI_SETSCREENSAVESECURE, SPI_SETSCREENSAVETIMEOUT,
 };
 
 fn wide(s: &str) -> Vec<u16> {
@@ -255,6 +255,36 @@ pub fn system_saver_minutes() -> Option<u32> {
     None
 }
 
+/// Minutes without input before the power plan turns the screens off: on
+/// battery, and plugged in (None: never; on battery only with a battery).
+/// Read without an administrator, from the plan in use.
+pub fn display_off_minutes() -> (Option<u32>, Option<u32>) {
+    use windows::core::GUID;
+    use windows::Win32::Foundation::{LocalFree, HLOCAL};
+    use windows::Win32::System::Power::{PowerGetActiveScheme, PowerReadACValueIndex, PowerReadDCValueIndex};
+    // the "Display" group, and its "turn off display after" (seconds)
+    const DISPLAY: GUID = GUID::from_u128(0x7516b95f_f776_4464_8c53_06167f40cc99);
+    const OFF_AFTER: GUID = GUID::from_u128(0x3c0bc021_c8a8_4e07_a973_6b14cbcb2b7e);
+    let minutes = |secs: u32| (secs > 0).then(|| secs.div_ceil(60));
+    unsafe {
+        let mut scheme: *mut GUID = std::ptr::null_mut();
+        if PowerGetActiveScheme(None, &mut scheme).is_err() || scheme.is_null() {
+            return (None, None);
+        }
+        let (mut plugged, mut battery) = (0u32, 0u32);
+        let plugged_ok = PowerReadACValueIndex(None, Some(scheme), Some(&DISPLAY), Some(&OFF_AFTER), &mut plugged).is_ok();
+        let battery_ok = PowerReadDCValueIndex(None, Some(scheme), Some(&DISPLAY), Some(&OFF_AFTER), &mut battery) == 0;
+        let _ = LocalFree(Some(HLOCAL(scheme as _)));
+        let battery = if battery_ok && crate::platform::has_battery() { minutes(battery) } else { None };
+        (battery, if plugged_ok { minutes(plugged) } else { None })
+    }
+}
+
+/// Settings → screensaver's "open Windows' power settings"
+pub fn open_power_settings() -> std::io::Result<()> {
+    std::process::Command::new("explorer.exe").arg("ms-settings:powersleep").spawn().map(|_| ())
+}
+
 // ---- Windows' screensaver setting ----
 
 const DESKTOP: PCWSTR = w!(r"Control Panel\Desktop");
@@ -344,9 +374,13 @@ pub fn put_back_saver(before: &SaverSetting) {
     }
 }
 
-/// On, timeout and lock through SystemParametersInfo, which saves them and tells every app
+/// On, timeout and lock through SystemParametersInfo, which saves them (and
+/// sets them at once). Every app is told once afterwards, without waiting on
+/// any: SPIF_SENDCHANGE told them for each value and waited for every window
+/// to answer, a second or more each on a PC with many apps open, and Settings
+/// froze meanwhile.
 fn apply(s: &SaverSetting) {
-    let flags = SPIF_UPDATEINIFILE | SPIF_SENDCHANGE;
+    let flags = SPIF_UPDATEINIFILE;
     unsafe {
         if let Some(t) = s.timeout.as_deref().and_then(|t| t.parse::<u32>().ok()) {
             let _ = SystemParametersInfoW(SPI_SETSCREENSAVETIMEOUT, t, None, flags);
@@ -358,6 +392,11 @@ fn apply(s: &SaverSetting) {
             let _ = SystemParametersInfoW(SPI_SETSCREENSAVEACTIVE, (active == "1") as u32, None, flags);
         }
     }
+    std::thread::spawn(|| unsafe {
+        use windows::Win32::Foundation::{LPARAM, WPARAM};
+        use windows::Win32::UI::WindowsAndMessaging::{SendMessageTimeoutW, HWND_BROADCAST, SMTO_ABORTIFHUNG, WM_SETTINGCHANGE};
+        let _ = SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, WPARAM(SPI_SETSCREENSAVETIMEOUT.0 as usize), LPARAM(0), SMTO_ABORTIFHUNG, 1000, None);
+    });
 }
 
 #[cfg(test)]

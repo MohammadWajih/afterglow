@@ -256,6 +256,16 @@ export const PHOSPHORS = {
 
 // Black hole: the gas by temperature, cold (outer edge) to hot (inner edge,
 // the side coming towards you), 0-1; plus the stars
+// Event horizon: colour stops by heat, from the cold outer gas to white-hot
+// (natural = violet, the reel's magenta to white). native eventhorizon.rs stops() keeps the same numbers.
+export const EVENTHORIZON = {
+  natural: { stops: [[0.1, 0.06, 0.3], [0.3, 0.2, 0.85], [0.66, 0.22, 0.96], [1, 0.36, 0.88], [1, 0.93, 1]] },
+  fire: { stops: [[0.25, 0.04, 0.02], [0.7, 0.15, 0.04], [1, 0.42, 0.1], [1, 0.72, 0.36], [1, 0.97, 0.9]] },
+  cool: { stops: [[0.03, 0.08, 0.25], [0.1, 0.3, 0.8], [0.25, 0.6, 1], [0.6, 0.85, 1], [0.95, 0.99, 1]] },
+  teal: { stops: [[0.02, 0.1, 0.12], [0.04, 0.36, 0.42], [0.1, 0.76, 0.78], [0.5, 0.95, 0.92], [0.93, 1, 1]] },
+  green: { stops: [[0.02, 0.12, 0.08], [0.06, 0.4, 0.26], [0.2, 1, 0.6], [0.49, 1, 0.75], [0.95, 1, 0.97]] },
+};
+
 export const BLACKHOLE = {
   fire: { heat: [[0.45, 0.05, 0.02], [0.95, 0.32, 0.06], [1, 0.72, 0.35], [1, 0.95, 0.85], [0.8, 0.9, 1]], star: [0.75, 0.82, 1] },
   natural: { heat: [[0.3, 0.08, 0.45], [0.75, 0.25, 0.75], [1, 0.55, 0.75], [1, 0.88, 0.9], [0.8, 0.95, 1]], star: [0.75, 0.8, 1] },

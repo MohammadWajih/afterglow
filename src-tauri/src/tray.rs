@@ -286,6 +286,13 @@ pub fn build(app: &AppHandle) -> tauri::Result<()> {
             }
             crate::updates::MENU_ID => crate::updates::install(app),
             "settings" => show_settings(app),
+            // Cmd+Q in Settings (app_menu)
+            #[cfg(target_os = "macos")]
+            CLOSE_ID => {
+                if let Some(window) = app.get_webview_window("main") {
+                    let _ = window.close();
+                }
+            }
             "screensaver" => {
                 if let Err(e) = crate::screensaver::start(app, crate::screensaver::By::Hand) {
                     crate::alog!("afterglow: screensaver didn't start: {e}");
@@ -490,6 +497,26 @@ pub fn repoint_autostart(app: &AppHandle) {
     }
 }
 
+#[cfg(target_os = "macos")]
+const CLOSE_ID: &str = "close-settings";
+
+/// macOS: the menu whose shortcuts Settings answers to (it is never seen:
+/// AfterGlow has no Dock icon). Tauri's own, but Cmd+Q closes Settings: in it
+/// was Quit, and the wallpaper went too when someone only meant the window.
+/// AfterGlow itself quits from its menu bar icon.
+#[cfg(target_os = "macos")]
+pub fn app_menu(app: &AppHandle) -> tauri::Result<Menu<tauri::Wry>> {
+    let menu = Menu::default(app)?;
+    if let Some(tauri::menu::MenuItemKind::Submenu(first)) = menu.items()?.first() {
+        // (Quit is its last item)
+        if let Some(last) = first.items()?.len().checked_sub(1) {
+            first.remove_at(last)?;
+        }
+        first.append(&MenuItem::with_id(app, CLOSE_ID, "Close Settings", true, Some("Cmd+Q"))?)?;
+    }
+    Ok(menu)
+}
+
 /// Opens the Settings window. It only exists while open: created here and
 /// destroyed when closed, so it costs no memory the rest of the time
 /// (a hidden webview still holds ~100 MB).
@@ -526,6 +553,9 @@ pub fn show_settings_soon(app: &AppHandle, page: &str) {
 /// Open Settings on a page ("" = where it would open anyway). The first start
 /// after installing opens it on "welcome", the first-run setup.
 pub fn show_settings_on(app: &AppHandle, page: &str) {
+    // hidden with Cmd+H, its windows stay hidden until the app is shown again
+    #[cfg(target_os = "macos")]
+    let _ = app.show();
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.set_focus();

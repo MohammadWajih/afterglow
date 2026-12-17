@@ -14,7 +14,9 @@
 // x[0..3] the waves' phases; x[3..9] sky, sun, haze, deep, dark, ray colours;
 // x[9] the sun in the air; x[10] the sun's light in the water (towards it);
 // x[11..14] rings on the surface: (x, z, radius, strength); x[14..17] their
-// colours; x[17..25] waiting apps (CSS px x, y, how lit); x[25..33] their colours
+// colours; x[17..25] waiting apps (CSS px x, y, how lit); x[25..33] their colours.
+// A waiting app is a sunbeam in its colour: the light that came in through the
+// surface at its place (fs_shaft traces it with the other shafts).
 
 @group(0) @binding(6) var RAW0: texture_2d<f32>;
 @group(0) @binding(7) var RAW1: texture_2d<f32>;
@@ -22,6 +24,12 @@
 
 const NW = 12;
 const NSWELL = 5;
+
+// a waiting app's place on the surface (its spot: CSS px on the screen)
+fn appAt(L: vec4f) -> vec2f {
+  let d = eyeRay(L.xy);
+  return d.xz * (DEPTH / max(d.y, 0.05));
+}
 
 // the eye's ray through a cell's middle (CSS px px)
 fn eyeRay(px: vec2f) -> vec3f {
@@ -62,7 +70,6 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
     let wr = ww + 0.14 * vec2f(sin(ww.y * 2.3 + ww.x * 0.9 + t * 0.3), sin(ww.x * 2.1 - ww.y * 1.1 - t * 0.25));
     var gr = vec2f(0.0);
     var vr = 0.0;
-    var hs = 0.0;
     for (var k = 0; k < NW; k++) {
       let fk = f32(k);
       var st = ST[k];
@@ -76,9 +83,6 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
         let a = (DX[k] * wi.x + DY[k] * wi.y) * KK[k] - u.x[k / 4][k % 4] + fk * 1.7;
         let v = st * cos(a) * keep;
         gr += vec2f(DX[k], DY[k]) * v;
-        if (k < NSWELL) {
-          hs += st * sin(a) * keep / KK[k];
-        }
       }
       vr += st * st * 0.5 * (1.0 - keep * keep);
     }
@@ -151,35 +155,6 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
     glint *= fog * (1.0 + 1.2 * fl);
     s *= fog * (1.0 + 0.8 * fl) * (1.0 + 2.0 * rk);
     lum = sky * fog;
-    // waiting apps: the swells' crests passing through the app's band light up in its colour
-    var lampG = 0.0;
-    var lampWash = 0.0;
-    var lampCol = vec3f(0.0);
-    var hasCol = false;
-    var lampW = vec3f(0.0);
-    for (var j = 0; j < 8; j++) {
-      let L = u.x[17 + j];
-      if (L.z <= 0.0) {
-        continue;
-      }
-      let ex = (px.x - L.x) / (GLX * H);
-      let ey = (px.y - L.y) / (GLY * H);
-      let e2 = ex * ex + ey * ey;
-      if (e2 > 1.6) {
-        continue;
-      }
-      let wt = exp(-e2 * 1.6) * L.z;
-      let crest = smoothstep(0.15, 0.9, hs / HRMS) * wt;
-      let lc = u.x[25 + j].rgb;
-      if (crest > 0.02) {
-        lampG = max(lampG, crest * 2.1);
-        lampCol = lc;
-        hasCol = true;
-        lampWash += crest * 0.16;
-      }
-      lampWash += wt * 0.02;
-      lampW = lc;
-    }
     // the wash: the surface's light, melting into the haze with distance
     wash = haze * (1.0 - fog) * HAZE + deep * fog * 0.7 + sky_c * lum * 0.34 + sun_c * glint * 0.12;
     g = glint;
@@ -189,11 +164,6 @@ fn fs_light(@builtin(position) pos: vec4f) -> LightOut {
       wash += rc * rk * 0.06;
     }
     g *= 1.0 + 0.5 * fl;
-    g = max(g, lampG);
-    if (hasCol) {
-      col = lampCol;
-    }
-    wash += lampW * lampWash;
   } else {
     // the deep: the haze at the horizon, dark quickly below it
     let hzY = 0.5 * H + tan(PITCH) / UFOV * H;
@@ -233,6 +203,9 @@ fn fs_shaft(@builtin(position) pos: vec4f) -> @location(0) vec4f {
   let jit = hash3(c.x, c.y, 41);
   let dt = tmax / f32(STEPS);
   var sum = 0.0;
+  var beam = 0.0; // the waiting apps' coloured light, and which app's is strongest
+  var best = 0.0;
+  var which = 0.0;
   for (var k = 0; k < STEPS; k++) {
     let tt = (f32(k) + jit) * dt;
     let p = d * tt;
@@ -249,9 +222,26 @@ fn fs_shaft(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let gg = 1.0 + FOC * under * lap;
     let focus = 1.0 / max(0.28, abs(gg));
     let bunch = pow(max(0.0, focus - 1.05), 1.6);
-    sum += bunch * exp(-(tt + back) * FOG * 1.4) * dt;
+    let fade = exp(-(tt + back) * FOG * 1.4) * dt;
+    sum += bunch * fade;
+    for (var j = 0; j < 8; j++) {
+      let L = u.x[17 + j];
+      if (L.z <= 0.0) {
+        continue;
+      }
+      let dq = q - appAt(L);
+      let near = exp(-dot(dq, dq) / BEAMR) * L.z;
+      if (near > 0.02) {
+        let add = near * (1.0 + bunch) * fade;
+        beam += add;
+        if (add > best) {
+          best = add;
+          which = f32(j);
+        }
+      }
+    }
   }
-  return vec4f(sum * forward * 0.12, 0.0, 0.0, 1.0);
+  return vec4f(sum * forward * 0.12, beam * (0.3 + forward) * 0.12, which, 1.0);
 }
 
 // The shafts smoothed and added to the wash, and the net of light
@@ -267,6 +257,7 @@ fn fs_mix(@builtin(position) pos: vec4f) -> MixOut {
   let raw = textureLoad(RAW0, c, 0);
   // the shafts: each cell takes its 2 x 2 block's value, smoothed (5 x 3 boxes, twice)
   var a = 0.0;
+  var ab = 0.0;
   // the net: the light round the cell (a 9 x 5 box)
   var b = 0.0;
   for (var dy = -2; dy <= 2; dy++) {
@@ -275,7 +266,9 @@ fn fs_mix(@builtin(position) pos: vec4f) -> MixOut {
     for (var dx = -4; dx <= 4; dx++) {
       let rx = clamp(c.x + dx, 0, size.x - 1);
       let wx = f32(5 - abs(dx)) / 25.0;
-      a += wx * wy * textureLoad(SHAFT, min(vec2i(rx, ry) / 2, half - 1), 0).x;
+      let sh = textureLoad(SHAFT, min(vec2i(rx, ry) / 2, half - 1), 0);
+      a += wx * wy * sh.x;
+      ab += wx * wy * sh.y;
       b += textureLoad(RAW0, vec2i(rx, ry), 0).z;
     }
   }
@@ -286,7 +279,10 @@ fn fs_mix(@builtin(position) pos: vec4f) -> MixOut {
   if (d.y < 0.0) {
     side = exp(d.y * 5.0) * 0.35;
   }
-  let v = AREF * pow(max(a, 0.0) / AREF, 1.0 + CLEAR) * RAYG * 1.6 * side * (1.0 - 0.8 * smoothstep(0.66, 0.86, px.y / u.res.y));
+  let low = side * (1.0 - 0.8 * smoothstep(0.66, 0.86, px.y / u.res.y));
+  let v = AREF * pow(max(a, 0.0) / AREF, 1.0 + CLEAR) * RAYG * 1.6 * low;
+  let vb = max(ab, 0.0) * BEAM * low;
+  let which = clamp(i32(textureLoad(SHAFT, min(c / 2, half - 1), 0).z + 0.5), 0, 7);
   var g = raw.x;
   if (raw.w > 0.5) {
     g += min(0.9, max(0.0, raw.z - b) * NETG / (1.0 + 1.5 * b)) * (1.0 + 0.5 * u.flash);
@@ -297,7 +293,7 @@ fn fs_mix(@builtin(position) pos: vec4f) -> MixOut {
   let far = smoothstep(9.0, 13.5, 6.0 / -sd.y);
   var out: MixOut;
   out.l0 = vec4f(g, raw.y, far, 1.0);
-  out.l1 = vec4f(textureLoad(RAW1, c, 0).rgb + u.x[8].rgb * v, 1.0);
+  out.l1 = vec4f(textureLoad(RAW1, c, 0).rgb + u.x[8].rgb * v + u.x[25 + which].rgb * vb, 1.0);
   return out;
 }
 

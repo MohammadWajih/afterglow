@@ -15,8 +15,9 @@ pub const CENTRE: &str = "centre";
 pub const SPOTS: [&str; 5] = [CENTRE, "top-left", "top-right", "bottom-left", "bottom-right"];
 
 /// The screensaver's OLED care: how far the clock or the list at `spot` has
-/// wandered at `seconds` (whole CSS px). One slow round every ten minutes, so
-/// no pixel stays lit for hours; from a corner only inwards (never off the
+/// wandered at `seconds` (whole CSS px). One slow round every half hour, a few
+/// tens of px (a stroke is a few px wide: enough that no pixel stays lit for
+/// hours, too little and too slow to be seen moving); from a corner only inwards (never off the
 /// screen), in the middle both ways. Everything at one place moves together,
 /// so the clock and the list under it never meet.
 pub fn drift(spot: &str, view: View, seconds: f64) -> (i32, i32) {
@@ -24,12 +25,12 @@ pub fn drift(spot: &str, view: View, seconds: f64) -> (i32, i32) {
     let r = view.w.min(view.h * 16.0 / 9.0) as f64;
     let tau = std::f64::consts::TAU;
     let k = i * 1.2;
-    let (x, y) = ((tau * seconds / 600.0 + k).sin(), (tau * seconds / 840.0 + 2.0 * k).sin());
+    let (x, y) = ((tau * seconds / 1800.0 + k).sin(), (tau * seconds / 2520.0 + 2.0 * k).sin());
     let (dx, dy) = if spot == CENTRE {
-        (x * 0.06 * r, y * 0.035 * r)
+        (x * 0.02 * r, y * 0.012 * r)
     } else {
         let (right, bottom) = sides(spot);
-        ((x + 1.0) * 0.035 * r * if right { -1.0 } else { 1.0 }, (y + 1.0) * 0.022 * r * if bottom { -1.0 } else { 1.0 })
+        ((x + 1.0) * 0.01 * r * if right { -1.0 } else { 1.0 }, (y + 1.0) * 0.006 * r * if bottom { -1.0 } else { 1.0 })
     };
     (dx.round() as i32, dy.round() as i32)
 }
@@ -183,11 +184,11 @@ mod tests {
             let r = v.w.min(v.h * 16.0 / 9.0);
             let mut moved = 0;
             let mut last = drift("top-left", v, 0.0);
-            for step in 0..=1200 {
+            for step in 0..=3600 {
                 let s = step as f64;
                 for spot in SPOTS {
                     let (x, y) = drift(spot, v, s);
-                    assert!((x as f32).abs() <= 0.07 * r + 1.0 && (y as f32).abs() <= 0.045 * r + 1.0);
+                    assert!((x as f32).abs() <= 0.02 * r + 1.0 && (y as f32).abs() <= 0.012 * r + 1.0);
                     if spot != CENTRE {
                         // only inwards: never off the screen
                         let (right, bottom) = sides(spot);
@@ -195,12 +196,12 @@ mod tests {
                     }
                 }
                 let now = drift("top-left", v, s);
-                // at most a few px a second
-                assert!((now.0 - last.0).abs() <= 3 && (now.1 - last.1).abs() <= 3);
+                // never more than a px a second
+                assert!((now.0 - last.0).abs() <= 1 && (now.1 - last.1).abs() <= 1);
                 moved += (now != last) as usize;
                 last = now;
             }
-            assert!(moved > 100, "it moves");
+            assert!(moved > 40, "it moves");
         }
     }
 

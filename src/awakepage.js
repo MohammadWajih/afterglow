@@ -15,16 +15,19 @@ export function startAwake({ invoke, inApp }) {
   const hand = [...document.querySelectorAll("#awake-now button")];
   const screen = $("#awake-screen");
   const battery = $("#awake-battery");
+  const saver = $("#awake-saver");
   const linger = $("#awake-linger");
   const list = $("#awake-apps");
   const find = $("#awake-find");
-  let saved = { screen: false, on_battery: false, linger: 1, apps: [] };
+  let saved = { screen: false, screensaver: true, on_battery: false, linger: 1, apps: [] };
   let running = [];
   let changedAt = -Infinity;
 
   function show(a) {
-    saved = { screen: false, on_battery: false, linger: 1, apps: [], ...(a ?? {}) };
+    saved = { screen: false, screensaver: true, on_battery: false, linger: 1, apps: [], ...(a ?? {}) };
     screen.checked = saved.screen;
+    saver.checked = saved.screensaver;
+    paintSaver();
     battery.checked = saved.on_battery;
     linger.value = String(saved.linger);
     $("#awake-linger-row").hidden = !saved.apps.length;
@@ -147,7 +150,21 @@ export function startAwake({ invoke, inApp }) {
   const soon = () => setTimeout(refresh, 150);
 
   for (const b of hand) b.addEventListener("click", () => attempt(invoke("set_awake_now", { choice: b.dataset.v }), refresh, note).then(soon));
-  screen.addEventListener("change", () => save({ screen: screen.checked }));
+  // under "keep the screen on": whether the screensaver can still start, and a
+  // warning when it can't
+  function paintSaver() {
+    $("#awake-saver-row").hidden = !screen.checked;
+    $("#awake-saver-note").textContent = saver.checked ? "when you step away" : "no screensaver while this keeps the screen on";
+    $("#awake-saver-note").classList.toggle("warn", !saver.checked);
+  }
+  screen.addEventListener("change", () => {
+    paintSaver();
+    save({ screen: screen.checked });
+  });
+  saver.addEventListener("change", () => {
+    paintSaver();
+    save({ screensaver: saver.checked });
+  });
   battery.addEventListener("change", () => save({ on_battery: battery.checked }));
   linger.addEventListener("change", () => save({ linger: Number(linger.value) }));
   find.addEventListener("input", paintPicker);

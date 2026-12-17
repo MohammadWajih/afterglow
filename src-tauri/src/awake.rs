@@ -33,6 +33,9 @@ const MAX_APPS: usize = 50;
 pub struct Awake {
     /// Keep the screen on too, not only the computer
     pub screen: bool,
+    /// ...but let the screensaver start over it: the screen hold steps aside
+    /// a moment before it's due (off: no screensaver while this holds the screen)
+    pub screensaver: bool,
     /// Also on battery
     pub on_battery: bool,
     /// How long to stay awake after the app's gone, in minutes
@@ -42,7 +45,7 @@ pub struct Awake {
 
 impl Default for Awake {
     fn default() -> Self {
-        Awake { screen: false, on_battery: false, linger: 1, apps: Vec::new() }
+        Awake { screen: false, screensaver: true, on_battery: false, linger: 1, apps: Vec::new() }
     }
 }
 
@@ -189,7 +192,11 @@ fn tick(app: &AppHandle, seen: &mut HashMap<String, SystemTime>) {
     let battery = reason.is_some() && !prefs.on_battery && platform::on_battery();
     let hold = reason.is_some() && !battery;
 
-    let result = platform::keep_awake(hold, hold && prefs.screen);
+    // the screen hold steps aside a moment before the screensaver is due, so
+    // the screensaver can start (it keeps the screen on itself while it runs)
+    let screen = hold && prefs.screen && !(prefs.screensaver && crate::screensaver::due_soon(app));
+    let result = platform::keep_awake(hold, screen);
+    HOLDS_SCREEN.store(screen && result.is_ok(), std::sync::atomic::Ordering::Relaxed);
     let next_held = hold && result.is_ok();
     let reason = reason.unwrap_or_default();
     let mut last = keeper.now.lock().unwrap();
@@ -208,6 +215,20 @@ fn tick(app: &AppHandle, seen: &mut HashMap<String, SystemTime>) {
     if changed || ended {
         tray::sync(app);
     }
+}
+
+/// Keep awake holds the screen on right now
+static HOLDS_SCREEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Keep awake holds the screen on right now (it holds back the screensaver,
+/// unless `lets_screensaver`)
+pub fn holds_screen() -> bool {
+    HOLDS_SCREEN.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The screensaver may start while keep awake holds the screen
+pub fn lets_screensaver(app: &AppHandle) -> bool {
+    app.state::<Host>().settings.lock().unwrap().awake.screensaver
 }
 
 /// By hand, from the tray or Settings
@@ -344,5 +365,9 @@ mod tests {
     fn older_settings_get_the_defaults() {
         let a: Awake = serde_json::from_str("{}").unwrap();
         assert!(!a.screen && !a.on_battery && a.linger == 1 && a.apps.is_empty());
+        // the screensaver still starts unless you say otherwise
+        assert!(a.screensaver);
+        let kept: Awake = serde_json::from_str(r#"{"screen":true}"#).unwrap();
+        assert!(kept.screen && kept.screensaver);
     }
 }

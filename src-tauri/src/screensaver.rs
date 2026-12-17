@@ -607,18 +607,31 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
 // ---- the timer ----
 
 /// Something keeps the screensaver from starting now (None: nothing does)
-fn held() -> Option<&'static str> {
+fn held(app: &AppHandle) -> Option<&'static str> {
     if crate::platform::fullscreen_app_in_front() {
         return Some("an app is fullscreen");
     }
     if crate::platform::mic_or_camera_in_use() {
         return Some("the microphone or camera is in use");
     }
+    // Keep awake's own screen hold: it steps aside just before the screensaver
+    // is due when you let it (awake.rs); until then the system can't tell it
+    // from another app's, so nothing else is asked meanwhile
+    if crate::awake::holds_screen() {
+        return (!crate::awake::lets_screensaver(app)).then_some("keep awake keeps the screen on");
+    }
     // (Windows' own timer never starts one then; asking would also find our own hold)
     if !windows_starts_it() && crate::platform::screen_held_on() {
         return Some("an app keeps the screen on");
     }
     None
+}
+
+/// The screensaver is due in a few seconds (or overdue): keep awake lets go of
+/// the screen then, so it can start
+pub fn due_soon(app: &AppHandle) -> bool {
+    let p = prefs(app);
+    p.on && !running() && crate::platform::idle_seconds() + 4.0 >= minutes(p.after).as_secs_f64()
 }
 
 /// When the timer starts it: after `after` seconds without input, counted
@@ -655,6 +668,8 @@ pub fn start_loop(app: &AppHandle) {
         let mut timer = Timer { clear: Instant::now(), armed: true };
         let mut clock = std::time::SystemTime::now();
         let mut looks = 0u32;
+        // what held it back at the last look, for the log
+        let mut was_held: Option<&'static str> = None;
         // our "keep the screen on" while Windows mustn't start it
         let mut holding = false;
         loop {
@@ -687,7 +702,15 @@ pub fn start_loop(app: &AppHandle) {
             if looks % 2 == 0 {
                 watch_windows(&app, looks % 60 == 0);
             }
-            let hold = if p.on { held() } else { None };
+            let hold = if p.on { held(&app) } else { None };
+            if hold != was_held {
+                match hold {
+                    Some(why) => crate::alog!("afterglow: screensaver held back: {why}"),
+                    None if p.on => crate::alog!("afterglow: screensaver no longer held back"),
+                    None => {}
+                }
+                was_held = hold;
+            }
             // Windows starts it: a call or a fullscreen app holds it back with a
             // "keep the screen on" of ours (Windows sees to videos by itself)
             let ours = windows_starts_it();
@@ -1114,7 +1137,7 @@ pub fn screensaver_state(app: AppHandle) -> State {
         "other"
     };
     State {
-        held: if p.on { held().unwrap_or("").to_string() } else { String::new() },
+        held: if p.on { held(&app).unwrap_or("").to_string() } else { String::new() },
         apple_minutes: crate::platform::system_saver_minutes(),
         #[cfg(any(windows, target_os = "macos"))]
         display_off: crate::platform::display_off_minutes(),

@@ -2790,3 +2790,7 @@ button.sv-tick:hover:not(:disabled) { color: #fff; }
 @media (prefers-reduced-motion: reduce) {
   .sv *, .sv *::before { transition: none !important; animation: none !important; }
 }
+
+/* keep awake: "the screensaver still starts", under "keep the screen on too" */
+.awake-sub { padding-left: 3ch; }
+.awake-sub .dim.warn { color: #ffb340; }

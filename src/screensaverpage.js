@@ -247,7 +247,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     away: () => row("start after", seg("after", [[1, "1"], [5, "5"], [10, "10"], [15, "15"], [30, "30"], [60, "60 min"]], "start after")) + foot(),
     saver: (p) =>
       row("wallpaper", `<div class="sv-now">${pic(previewWall(p, desktop()))}<b>${wallWords()}</b><button type="button" data-pick="wall" data-cmd="wallpaper">change</button></div>`) +
-      row("clock", `<div class="sv-now">${clockOn() ? `<span class="sv-art">${art(p.clock_style, 46, 22)}</span>` : ""}<b>${clockOn() ? p.clock_style : "none"}</b><button type="button" data-pick="clock" data-cmd="clock">change</button></div>`) +
+      row("clock", `<div class="sv-now">${clockOn() ? `<span class="sv-art">${art(p.clock_style, 46, 22)}</span>` : `<span class="sv-none"></span>`}<b>${clockOn() ? p.clock_style : "none"}</b><button type="button" data-pick="clock" data-cmd="clock">change</button></div>`) +
       two(
         row("what's waiting", `<label><input type="checkbox" name="lights" ${lights() ? "checked" : ""} /> as lights</label><label><input type="checkbox" name="names" ${names() ? "checked" : ""} /> by name</label>`),
         row("OLED care", moving() ? `<label title="They wander a little round where you put them, one slow round every half hour, so no pixel stays lit for hours."><input type="checkbox" name="oled" ${p.oled ? "checked" : ""} /> move ${moving()}</label>` : `<small>nothing here stays still</small>`),

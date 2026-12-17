@@ -2418,6 +2418,9 @@ button.wl-tile[aria-pressed="true"] {
   font-size: 12px;
 }
 .wl-x {
+  /* never shrinks or wraps: "[ ]" broke over two lines beside a long label */
+  flex: none;
+  white-space: pre;
   color: var(--dim);
 }
 .wl-x.on {
@@ -2725,17 +2728,19 @@ button.sv-link::before, button.sv-link::after { content: none !important; }
 
 /* one moment's choices */
 .sv-panel { padding-top: 14px; min-height: 104px; }
-.sv-row { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 4px 14px; align-items: center; min-height: 38px; font-size: 13px; }
+.sv-row { display: grid; grid-template-columns: 146px minmax(0, 1fr); gap: 4px 14px; align-items: center; min-height: 44px; padding: 2px 0; font-size: 13px; }
 .sv-row > .sv-lab, .sv-opt > .sv-lab { color: var(--dim); }
 .sv-row .seg { font-size: 13px; width: fit-content; overflow-y: hidden; }
 .sv-row .seg button { min-height: 30px; }
-.sv-row label { margin-right: 22px; white-space: nowrap; }
+/* the [x] centred on its words (as a plain inline box it sat higher than them) */
+.sv-row label { display: inline-flex; align-items: center; gap: 1ch; margin-right: 26px; white-space: nowrap; }
 .sv-row small { color: var(--dim); font-size: 12px; white-space: nowrap; }
-.sv-now { display: flex; align-items: center; gap: 12px; min-width: 0; }
+/* picture, name, change: in columns, so both change buttons line up */
+.sv-now { display: grid; grid-template-columns: 54px minmax(0, 22ch) auto; justify-content: start; align-items: center; gap: 14px; min-width: 0; }
 .sv-now img, .sv-now .sv-art { flex: none; width: 54px; height: 30px; object-fit: cover; border: 1px solid var(--line); background: #000; }
-.sv-now b { flex: none; color: var(--bright); font-weight: 400; white-space: nowrap; }
+.sv-now b { color: var(--bright); font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sv-art { display: grid; place-items: center; overflow: hidden; color: var(--pic-text); text-shadow: none; }
-.sv-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 18px; }
+.sv-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; }
 .sv-two > .sv-row:nth-child(2) { grid-template-columns: 112px minmax(0, 1fr); }
 .sv-hint { margin: 0 0 8px; font-size: 12px; color: var(--dim); max-width: 75ch; }
 .sv-note { margin: 0 0 6px 160px; color: var(--dim); font-size: 12px; }

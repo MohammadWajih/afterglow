@@ -19,7 +19,7 @@ const CLAUDE = {
 // how a job tells you while windows hide the desktop (jobs.rs tells)
 const TELLS = {
   edge: 'A thin segment at the screen\'s edge for each job: dim while it runs, with a glint travelling along it, then green, red or amber. Hover one to read which job it is; rest a second on it to dismiss it. Its look, side and strength are in <a href="#edge">edge</a>.',
-  pet: 'The pet steps out of its corner, above your windows: when a job needs you (after 45 s, three times at most), when one failed (it stays half a minute) and for a quick celebration when one is done. Click it to go to that job\'s window. Nothing shows while work runs. Its corner and look are in <a href="#corners">corners</a>.',
+  pet: 'The pet steps out of its corner, above your windows: when a job needs you (after 45 s, three times at most), when one failed (it stays half a minute) and for a quick celebration when one is done. Click it to go to that job\'s ' + (/Mac/.test(navigator.userAgent) ? "app" : "window") + '. Nothing shows while work runs. Its corner and look are in <a href="#corners">corners</a>.',
   both: 'The edge lights up and the pet steps out: see <a href="#edge">edge</a> and <a href="#corners">corners</a>.',
 };
 // the other agents' rows (agents.rs rows)

@@ -176,8 +176,8 @@ states; the job endpoint already carries them.
   so it stays there; a pet set to show on hover shows itself for the same
   news, for as long. The choice starts as the pet when it's in a corner,
   else the edge. Choosing the pet puts it in a free corner; taking it out
-  of its corner hands jobs back to the edge. Windows only for now: on a
-  Mac jobs stay on the edge.
+  of its corner hands jobs back to the edge. The same on Windows and
+  macOS; on a Mac it goes at once when you swipe to an app's full screen.
 - **Click a pet** (on the desktop, or when it has stepped out) and its
   job's window comes forward, un-minimised; a question or a finished job
   then counts as seen. AfterGlow learns the window from the job's first
@@ -185,7 +185,9 @@ states; the job endpoint already carries them.
   terminal or editor (a shell inside Windows Terminal is found through
   the terminal window that holds it). The window comes forward, not the
   tab inside it. If Windows keeps a window back, its taskbar button
-  flashes instead. Windows only for now.
+  flashes instead. On a Mac the app comes forward, with whichever of its
+  windows was last in front: telling its windows apart needs a permission.
+  A job inside tmux has no window there (tmux's server belongs to no app).
 - Alive but calm: occasional idle animation, reacts to cursor resting
   nearby, respects quiet mode by actually going quiet. The "no flash
   bang" rule applies double. Animation budget matters for battery.

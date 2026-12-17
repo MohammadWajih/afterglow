@@ -1,5 +1,7 @@
-### Fixed in 0.3.2
+### New in 0.3.3
 
+- **The desk pet steps out on a Mac too.** When a job needs you, fails or finishes while windows hide the desktop, the pet steps out above them, as it does on Windows, and never takes your keyboard. Click it and the job's app comes forward. Settings → jobs offers edge glow, desk pet or both on a Mac now. Swipe to an app's full screen and the pet goes at once.
+- The waiting list and the pet's bubble say a job's state once ("tests failed", not "tests: failed failed").
 - **Desk pets stand still between moods.** The duck's head jumped one character sideways when a job finished, and two of the blob's frames were a character off. They now line up in every mood.
 
 ### Fixed in 0.3.1
@@ -32,9 +34,9 @@
 0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.2. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.3. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.2.7 will offer 0.3.2 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.3 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

@@ -149,7 +149,7 @@ pub(crate) fn screen_sizes(app: &AppHandle) -> Vec<(u32, u32, f64)> {
 /// The cursor: physical px on Windows; points on macOS, which lays its
 /// screens out in one space of points (see `local_in`). Tauri reports it on
 /// macOS as points times the MAIN screen's scale.
-fn cursor_now(app: &AppHandle) -> Option<(f64, f64)> {
+pub(crate) fn cursor_now(app: &AppHandle) -> Option<(f64, f64)> {
     let pos = app.cursor_position().ok()?;
     if !cfg!(target_os = "macos") {
         return Some((pos.x, pos.y));

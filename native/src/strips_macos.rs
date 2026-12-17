@@ -134,7 +134,7 @@ unsafe extern "C" {
     fn CGDataProviderCreateWithData(info: *mut c_void, data: *const c_void, size: usize, release: extern "C" fn(*mut c_void, *const c_void, usize)) -> *mut c_void;
     fn CGDataProviderRelease(provider: *mut c_void);
     fn CGImageCreate(w: usize, h: usize, bits_per_component: usize, bits_per_pixel: usize, bytes_per_row: usize, space: *mut c_void, info: u32, provider: *mut c_void, decode: *const f64, interpolate: bool, intent: i32) -> *mut c_void;
-    fn CGImageRelease(image: *mut c_void);
+    pub(crate) fn CGImageRelease(image: *mut c_void);
 }
 #[link(name = "QuartzCore", kind = "framework")]
 unsafe extern "C" {}
@@ -142,10 +142,10 @@ unsafe extern "C" {}
 // premultiplied BGRA in memory: alpha first, 32-bit little-endian
 const PREMULTIPLIED_FIRST: u32 = 2; // kCGImageAlphaPremultipliedFirst
 const BYTE_ORDER_32_LITTLE: u32 = 2 << 12; // kCGBitmapByteOrder32Little
-const NS_STATUS_WINDOW_LEVEL: isize = 25;
+pub(crate) const NS_STATUS_WINDOW_LEVEL: isize = 25;
 
 /// A CGImage made on the strips' thread, handed to the main thread
-struct Image(*mut c_void);
+pub(crate) struct Image(pub(crate) *mut c_void);
 unsafe impl Send for Image {}
 
 /// The picture's bytes, freed by CoreGraphics when the image is done with them
@@ -155,7 +155,7 @@ extern "C" fn free_bytes(info: *mut c_void, _data: *const c_void, _size: usize) 
 }
 
 /// `px` (premultiplied BGRA, w x h) as an sRGB CGImage; None if it can't be made
-fn image(px: &[u8], w: usize, h: usize) -> Option<Image> {
+pub(crate) fn image(px: &[u8], w: usize, h: usize) -> Option<Image> {
     let bytes = Box::new(px.to_vec());
     let (data, size) = (bytes.as_ptr() as *const c_void, bytes.len());
     let info = Box::into_raw(bytes) as *mut c_void;

@@ -11,8 +11,9 @@
   <b><a href="https://afterglow.heywajih.com">Website</a></b> ·
   <a href="#-install">Install</a> ·
   <a href="#-what-it-does">What it does</a> ·
-  <a href="#-how-it-works">How it works</a> ·
+  <a href="#-screensaver">Screensaver</a> ·
   <a href="#-make-it-yours">Make it yours</a> ·
+  <a href="#-for-developers">For developers</a> ·
   <a href="#-build-from-source">Build</a>
 </p>
 
@@ -76,21 +77,6 @@ Get the `.dmg` or `.exe` from the [latest release](https://github.com/wajenaqv/a
 
 Each wallpaper reacts in its own way. Every app starts switched off; you choose what AfterGlow listens to in **Settings → apps**.
 
-## ◉ How it works
-
-```text
-  your apps                 AfterGlow                   your wallpaper
- ───────────           ──────────────────            ──────────────────
-  notifications  ──►    something new          ──►    lights up
-  dock badges    ──►    14 waiting             ──►    stays lit
-  your accounts  ──►    your rules per app     ──►    your colour, or nothing
-  your scripts   ──►    POST 127.0.0.1:47811/signal
-```
-
-- **Two signals.** Every app comes down to two things: something new, and how many are waiting.
-- **Your rules.** For each app: allow or block it, light up or flash, in its own colour or one you pick.
-- **Easy on your computer.** Drawn on the graphics card, and paused when you can't see it.
-
 ## ☾ Screensaver
 
 <p align="center"><img src="assets/readme/screensaver.gif" alt="The screensaver: shimmer with the waiting list and three coloured lights, then the clock and the list moved around on satin, then planet and marble with only a small clock" width="100%"></p>
@@ -114,9 +100,9 @@ Switch it on in **Settings → screensaver**. It shows your own screens through 
 - **Frame rate** and rendering, to suit your machine
 - **OLED care**: an option that lowers the risk of burn-in
 
-<p align="center"><img src="assets/readme/settings.png" alt="AfterGlow Settings, wallpaper: every wallpaper with a live preview, grouped into creatures, nature, abstract, sky, tech and clocks" width="100%"></p>
+<p align="center"><img src="assets/readme/settings.png" alt="AfterGlow Settings on the wallpaper page: favourites first, every wallpaper with a live preview, grouped into creatures, nature, abstract, sky, tech and clock; the sidebar lists wallpaper, screensaver, corners, edge, apps, agents, awake and jobs" width="100%"></p>
 
-### More it does
+## ✧ More it does
 
 <table>
 <tr><td width="50%" valign="top"><img src="assets/readme/tile-edge.gif" alt="Under an app window, a row of coloured segments lines the bottom edge of the screen; the cursor rests on the amber one and a tag says: notes · needs you" width="100%"><br><b>Edge</b><br>Windows in the way? Each app or job waiting gets its own line of light along the edge of the screen. Rest the cursor on one to see what it is.</td><td width="50%" valign="top"><img src="assets/readme/tile-awake.gif" alt="The jellyfish dim as the screen starts to sleep, then brighten again, marked awake" width="100%"><br><b>Keep awake</b><br>Keeps your computer awake while the apps you pick are running, or until you say stop.</td></tr>
@@ -124,7 +110,24 @@ Switch it on in **Settings → screensaver**. It shows your own screens through 
 <tr><td width="50%" valign="top"><img src="assets/readme/tile-nowplaying.gif" alt="A music card in the corner of the wallpaper: the cover drawn in coloured characters, the title, the artist and a progress bar; the next song decodes in" width="100%"><br><b>Now playing</b><br>What's playing, from any player, as a card in a corner: the cover in glowing characters. Rest the cursor on it to pause or play.</td><td width="50%" valign="top"><img src="assets/readme/tile-corners.gif" alt="The cursor rests in a corner: a bracket grows, [ quiet ] lights up letter by letter, then says quiet for 1 h" width="100%"><br><b>Corners</b><br>Rest the cursor in a corner: see the time, what's waiting or your calendar, or go quiet. No app to open.</td></tr>
 </table>
 
-### Jobs
+## ⌥ For developers
+
+### How it works
+
+```text
+  your apps                 AfterGlow                   your wallpaper
+ ───────────           ──────────────────            ──────────────────
+  notifications  ──►    something new          ──►    lights up
+  dock badges    ──►    14 waiting             ──►    stays lit
+  your accounts  ──►    your rules per app     ──►    your colour, or nothing
+  your scripts   ──►    POST 127.0.0.1:47811/signal
+```
+
+- **Two signals.** Every app comes down to two things: something new, and how many are waiting.
+- **Your rules.** For each app: allow or block it, light up or flash, in its own colour or one you pick.
+- **Easy on your computer.** Drawn on the graphics card, and paused when you can't see it.
+
+### Jobs and agents
 
 A build, a render, a coding agent: it lights up green when it's done, red when it failed and amber when it needs you. Connect Claude Code, Codex, Gemini CLI, Cursor, opencode or Aider with one click in **Settings → agents** ([what each can say](docs/agents.md)), or copy the small helper in **Settings → jobs** into your terminal and put `aglow` in front of anything long:
 

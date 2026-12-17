@@ -8,9 +8,9 @@
 // The windows only exist while they're needed: made when something waits on
 // a covered monitor, gone LINGER after nothing does (and with the last one,
 // the native strips' thread).
-// Never shown over a game, a video or a presentation in full screen
-// (platform::busy_on, per monitor; on a Mac an app in full screen that is
-// none of those is how people work, and gets the edge), while paused from the tray, during Do
+// Never shown over a fullscreen app (a game, exclusive fullscreen, a
+// presentation: platform::fullscreen_app_in_front; on a Mac `fullscreen`
+// lets it show over one that isn't a game or playing a video), while paused from the tray, during Do
 // Not Disturb (when the user wants that quiet), while AfterGlow is quiet
 // (hover.rs) or while OLED care rests the screen.
 //
@@ -73,11 +73,14 @@ pub struct Edge {
     pub show: String,
     /// The tray icon takes the colour of what's waiting
     pub tray: bool,
+    /// macOS: also over an app in full screen, unless it's a game or a video
+    /// plays (platform::busy_on); the screensaver starts over one too
+    pub fullscreen: bool,
 }
 
 impl Default for Edge {
     fn default() -> Self {
-        Edge { on: false, look: "thread".into(), side: "bottom".into(), strength: "soft".into(), show: "all".into(), tray: false }
+        Edge { on: false, look: "thread".into(), side: "bottom".into(), strength: "soft".into(), show: "all".into(), tray: false, fullscreen: false }
     }
 }
 
@@ -340,8 +343,8 @@ fn tick(app: &AppHandle) {
         let monitors = app.available_monitors().unwrap_or_default();
         let full: Vec<(i32, i32, u32, u32, f64)> = monitors.iter().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())).collect();
         let hidden = if allowed && !trying { platform::covered(&full) } else { vec![trying && allowed; full.len()] };
-        // (a game, a video or a presentation in full screen: not there)
-        let off = platform::busy_on(&full);
+        // not with an app in full screen; by choice (macOS) only where it's a game or a video
+        let off = if cfg.fullscreen { platform::busy_on(&full) } else { vec![platform::fullscreen_app_in_front(); full.len()] };
         busy = off.iter().any(|&b| b);
         for ((m, show), off) in monitors.iter().zip(hidden).zip(off) {
             let show = show && !off;
@@ -560,6 +563,8 @@ mod tests {
     fn unknown_choices_go_back_to_the_default() {
         let e = Edge { look: "lasers".into(), side: "".into(), strength: "clear".into(), ..Edge::default() }.tidy();
         assert_eq!((e.look.as_str(), e.side.as_str(), e.strength.as_str()), ("thread", "bottom", "clear"));
+        // settings saved before `fullscreen`: off, as the edge always was
+        assert!(!serde_json::from_str::<Edge>(r#"{"on":true,"side":"left"}"#).unwrap().fullscreen);
         let e = Edge { show: "everything".into(), ..Edge::default() }.tidy();
         assert_eq!(e.show, "all");
     }

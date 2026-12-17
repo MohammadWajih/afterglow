@@ -284,6 +284,18 @@ pub fn clear(app: &AppHandle) {
     nudge(app);
 }
 
+/// A monitor's work area. On macOS by the menu bar and Dock that are on
+/// screen on it now (platform::work_area_now): Tauri's is NSScreen's visible
+/// frame, which keeps their room where neither shows.
+fn work_area(m: &tauri::Monitor) -> Rect {
+    #[cfg(target_os = "macos")]
+    if let Some((x, y, w, h)) = platform::work_area_now((m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())) {
+        return Rect { x, y, w, h };
+    }
+    let a = m.work_area();
+    Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height }
+}
+
 fn tick(app: &AppHandle) {
     let edges = app.state::<Edges>();
     let (cfg, quiet_dnd) = {
@@ -328,9 +340,7 @@ fn tick(app: &AppHandle) {
         let full: Vec<(i32, i32, u32, u32, f64)> = monitors.iter().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())).collect();
         let hidden = if allowed && !trying { platform::covered(&full) } else { vec![trying && allowed; full.len()] };
         for (m, show) in monitors.iter().zip(hidden) {
-            let a = m.work_area();
-            let area = Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height };
-            wanted.push((strip_of(area, m.scale_factor(), &cfg.side), m.scale_factor(), show));
+            wanted.push((strip_of(work_area(m), m.scale_factor(), &cfg.side), m.scale_factor(), show));
         }
     }
 

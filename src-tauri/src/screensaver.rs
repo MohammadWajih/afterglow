@@ -608,6 +608,13 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
 
 /// Something keeps the screensaver from starting now (None: nothing does)
 fn held(app: &AppHandle) -> Option<&'static str> {
+    // On a Mac full screen is how people work: only a game holds it back
+    // there (a video or a call is seen to below)
+    #[cfg(target_os = "macos")]
+    if crate::platform::game_in_full_screen() {
+        return Some("a game is in full screen");
+    }
+    #[cfg(not(target_os = "macos"))]
     if crate::platform::fullscreen_app_in_front() {
         return Some("an app is fullscreen");
     }

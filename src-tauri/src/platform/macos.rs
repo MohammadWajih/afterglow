@@ -538,6 +538,13 @@ fn is_game(pid: i32) -> bool {
     info.as_dictionary().and_then(|d| d.get("LSApplicationCategoryType")).and_then(|c| c.as_string()).is_some_and(game_category)
 }
 
+/// A game in full screen on any display: it holds the screensaver back (an
+/// ordinary app in full screen doesn't; a video keeps the screen on itself)
+pub fn game_in_full_screen() -> bool {
+    let (windows, screens) = (app_windows(), visible_frames());
+    displays().iter().any(|d| fullscreen_pid(&windows, d, notch_of(d, &screens)).is_some_and(is_game))
+}
+
 /// Per display (physical px and scale, as Tauri reports them): is something
 /// in full screen there that the edge must stay off? A game, or any app in
 /// full screen while the display is kept awake; also when that can't be told.

@@ -100,7 +100,7 @@ Switch it on in **Settings → screensaver**. It shows your own screens through 
 - **Frame rate** and rendering, to suit your machine
 - **OLED care**: an option that lowers the risk of burn-in
 
-<p align="center"><img src="assets/readme/settings-0.3.png" alt="AfterGlow Settings on the wallpaper page: favourites first, every wallpaper with a live preview, grouped into creatures, nature, abstract, sky, tech and clock; the sidebar lists wallpaper, screensaver, corners, edge, apps, agents, awake and jobs" width="100%"></p>
+<p align="center"><img src="assets/readme/settings-0.3-wide.png" alt="AfterGlow Settings on the wallpaper page: favourites first, every wallpaper with a live preview, grouped into creatures, nature, abstract, sky, tech and clock; the sidebar lists wallpaper, screensaver, corners, edge, apps, agents, awake and jobs" width="100%"></p>
 
 ## ✧ More it does
 

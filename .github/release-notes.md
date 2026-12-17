@@ -1,3 +1,7 @@
+### Fixed in 0.3.2
+
+- **Desk pets stand still between moods.** The duck's head jumped one character sideways when a job finished, and two of the blob's frames were a character off. They now line up in every mood.
+
 ### Fixed in 0.3.1
 
 - **The lock screen could stop answering** if a job finished (or needed you) while the PC was locked: the desk pet stepped out on top of Windows' lock screen and took your clicks and keys, so typing your password only made Windows' error sound. The pet and the edge light now stay off the lock screen and out of the screensaver's way.
@@ -28,9 +32,9 @@
 0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.1. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.2. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.2.7 will offer 0.3.1 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.2 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

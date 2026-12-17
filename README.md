@@ -104,23 +104,6 @@ Step away and your wallpaper fills every monitor. Whatever is waiting stays lit,
 
 Switch it on in **Settings → screensaver**. It shows your own screens through the four moments: you step away, the screensaver, the screens off, you're back.
 
-## ◕ Desk pets
-
-```text
-                                                 .---.
- /\_/\        __          .---.     [o_o]      .' .:. `.
-(=o.o=)~    <(o )___     ( o o )    /|_|\    . | :(o): | .
- > w <       ( ._>  /    (  _  )     | |       `. ':' .'
-( u u )       `----'      `---'     _| |_        `---'
-cat         duck         blob       robot    aftey
-```
-
-<p align="center"><img src="assets/readme/deskpet.gif" alt="The cat in the corner of the wallpaper types while Claude runs, then turns amber and asks: claude needs you" width="100%"></p>
-
-A tiny ASCII friend that lives in a corner of your wallpaper and watches your coding agents. It types while they work, dances when they're done and asks when one needs you. Rest the cursor on it to see what's waiting; click it and that agent's window comes forward (Windows).
-
-Pick yours in **Settings → corners → desk pet**, and connect your agents in **Settings → agents**.
-
 ## ⚙ Make it yours
 
 <p align="center"><img src="assets/readme/reel.gif" alt="AfterGlow's wallpapers, one after another" width="100%"></p>
@@ -136,8 +119,9 @@ Pick yours in **Settings → corners → desk pet**, and connect your agents in 
 ### More it does
 
 <table>
-<tr><td width="50%" valign="top"><img src="assets/readme/tile-edge.gif" alt="A red and a green line of light glow along the bottom edge of the screen" width="100%"><br><b>Edge</b><br>Windows in the way? What's waiting glows along the edge of the screen instead.</td><td width="50%" valign="top"><img src="assets/readme/tile-awake.gif" alt="The jellyfish dim as the screen starts to sleep, then brighten again, marked awake" width="100%"><br><b>Keep awake</b><br>Keeps your computer awake while the apps you pick are running, or until you say stop.</td></tr>
+<tr><td width="50%" valign="top"><img src="assets/readme/tile-edge.gif" alt="Under an app window, a row of coloured segments lines the bottom edge of the screen; the cursor rests on the amber one and a tag says: notes · needs you" width="100%"><br><b>Edge</b><br>Windows in the way? Each app or job waiting gets its own line of light along the edge of the screen. Rest the cursor on one to see what it is.</td><td width="50%" valign="top"><img src="assets/readme/tile-awake.gif" alt="The jellyfish dim as the screen starts to sleep, then brighten again, marked awake" width="100%"><br><b>Keep awake</b><br>Keeps your computer awake while the apps you pick are running, or until you say stop.</td></tr>
 <tr><td width="50%" valign="top"><img src="assets/readme/tile-jobs.gif" alt="A Claude Code session works through a task and finishes" width="100%"><br><b>Jobs</b><br>A build or a coding agent lights up when it's done.</td><td width="50%" valign="top"><img src="assets/readme/tile-corners.gif" alt="The cursor rests in a corner: a bracket grows, [ quiet ] lights up letter by letter, then says quiet for 1 h" width="100%"><br><b>Corners</b><br>Rest the cursor in a corner: see the time, what's waiting or your calendar, or go quiet. No app to open.</td></tr>
+<tr><td width="50%" valign="top"><img src="assets/readme/tile-deskpet.gif" alt="The cat in the corner of the wallpaper types while Claude runs, then turns amber and asks: claude needs you" width="100%"><br><b>Desk pet</b><br>A tiny ASCII cat, duck, blob, robot or aftey in a corner that watches your coding agents: it types while they work and asks when one needs you. Pick one in <b>Settings → corners → desk pet</b>.</td><td width="50%" valign="top"></td></tr>
 </table>
 
 ### Jobs

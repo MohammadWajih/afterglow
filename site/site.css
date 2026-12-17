@@ -33,9 +33,6 @@ h3 { margin: 24px 0 8px; }
 video, main > img { display: block; width: 100%; height: auto; border: 1px solid color-mix(in srgb, var(--dim) 55%, var(--bg)); }
 /* site.js plays the clips like GIFs, without the player's controls */
 video.clip { cursor: pointer; }
-/* The five desk pets side by side, the names in the accent colour */
-.pets { margin: 20px 0 0; overflow-x: auto; white-space: pre; font: inherit; font-size: min(14px, 2.6vw); line-height: 1.35; color: var(--bright); text-align: left; }
-.pets span { color: var(--on); }
 /* More it does: small tiles, three across, one on phones */
 .tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px 20px; }
 .tile { margin: 0; }

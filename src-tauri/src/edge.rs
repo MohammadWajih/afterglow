@@ -317,6 +317,8 @@ fn tick(app: &AppHandle) {
     let allowed = (cfg.on || trying)
         && !items.is_empty()
         && !platform::fullscreen_app_in_front()
+        // (nor over the lock screen, an app on the ordinary desktop on Windows 11)
+        && !platform::session_locked()
         && (trying || !(app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed) || host::resting_now(app) || (quiet_dnd && platform::do_not_disturb())));
 
     // where the strips go, and on which monitors they're wanted

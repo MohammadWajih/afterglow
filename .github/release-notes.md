@@ -1,4 +1,10 @@
-### What's new
+### Fixed in 0.3.1
+
+- **The lock screen could stop answering** if a job finished (or needed you) while the PC was locked: the desk pet stepped out on top of Windows' lock screen and took your clicks and keys, so typing your password only made Windows' error sound. The pet and the edge light now stay off the lock screen and out of the screensaver's way.
+- AfterGlow no longer changes the wallpaper or the lock screen's picture while the PC is locked; it waits until you're back in.
+- **A new wallpaper, event horizon:** a black hole close up, its disk drawn as streaks and clouds of light round a clean round shadow. It takes over from the black hole wallpaper, which is retired: if you had black hole showing, starred, in rotation or in your screensaver, event horizon is there instead.
+
+### New in 0.3.0
 
 - **Screensavers.** Step away and your wallpaper fills every monitor, with a big clock in the middle and your waiting apps still lit, so you can see from across the room whether something needs you. A key, a click or a move brings the desktop back. Switch it on in Settings → screensaver (it's off until you do).
   - **See it before it happens.** Settings → screensaver shows your own screens through the four moments of a screensaver: you step away, the screensaver, the screens off, you're back. Pick a moment to see it and change it.
@@ -22,9 +28,9 @@
 0.2.7 stays downloadable and reads the same settings, so going back loses nothing.
 
 1. If you use the screensaver, switch it off first in Settings → screensaver (0.2.7 has none, and this puts back your old one). Then quit AfterGlow from its tray icon (on a Mac, its menu bar icon).
-2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.0. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
+2. Download `AfterGlow_0.2.7_x64-setup.exe` (Mac: `AfterGlow_0.2.7_universal.dmg`) from the [0.2.7 release](https://github.com/wajenaqv/afterglow/releases/tag/v0.2.7) and run it over 0.3.1. If it offers to uninstall the newer version first, that's fine: leave "delete the application data" unticked.
 3. Start AfterGlow. Your wallpaper, its options, apps, corners, clock and edge light are as you left them.
-4. 0.2.7 will offer 0.3.0 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
+4. 0.2.7 will offer 0.3.1 again in the tray; nothing installs until you click it. To stop it asking, untick Settings → general → updates → "look for updates".
 
 On a Mac, if the hover corners or the clock stop hearing the cursor after going back, allow AfterGlow again in System Settings → Privacy & Security → Accessibility (remove the old entry and add it again).
 

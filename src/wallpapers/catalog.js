@@ -150,13 +150,6 @@ export const DETAILS = {
     flash: "Every trail brightens.",
     hover: "None.",
   },
-  blackhole: {
-    about: "A black hole with glowing gas swirling into it. Its gravity bends the light: you see the far side of the disk over the top and under the bottom, a thin ring of light round the shadow, and the stars stretched round it. Gargantua is seen nearly edge-on. Trails and sweep draw the gas as a long exposure: thousands of thin orbit trails, white-hot inside, blue, a red edge; sweep is cropped in, the disk running off the screen.",
-    message: "A clump of gas in the app's colour spirals in, and the ring round the shadow flares in its colour as it falls (trails and sweep: a long trail in its colour).",
-    waiting: "Each app is a hot spot in its colour, orbiting in the disk. Rest your cursor on it for a moment to mark it seen: it fades away.",
-    flash: "The ring and the disk flare.",
-    hover: "None.",
-  },
   eventhorizon: {
     about: "A black hole close up: a clean round shadow with a white crescent hugging it, and the glowing disk sweeping round and arching over its top, bent by its gravity. Near the hole the gas runs in white-hot streaks; further out it billows in clouds of dots, with dark gas drifting in front and the hole's light shining out through it in rays. Busy and grainy on purpose: colours change from character to character, streaks break up, patches of 0s and 1s drift by.",
     message: "A band of the app's colour is drawn in from the rim of the disk, then the crescent flares in it.",
@@ -530,17 +523,6 @@ export const WALLPAPERS = [
     about: "This computer's own numbers as a control panel; waiting apps are alerts.",
     tag: "tech",
     options: [PHOSPHOR, CRT],
-    reacts: ["pulse", "lanterns", "flash"],
-  },
-  {
-    id: "blackhole",
-    name: "black hole",
-    about: "Glowing gas swirling into a black hole, traced ray by ray.",
-    tag: "sky",
-    options: [
-      { key: "view", label: "view", choices: [["", "trails"], ["sweep", "sweep"], ["gargantua", "gargantua"]] },
-      { key: "tint", label: "palette", choices: [["", "default"], ["fire", "fire"], ["spectrum", "white, blue, red"], ["natural", "natural"], ["cool", "ice"], ["green", "AfterGlow green"]] },
-    ],
     reacts: ["pulse", "lanterns", "flash"],
   },
   {

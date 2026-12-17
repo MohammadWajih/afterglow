@@ -157,6 +157,13 @@ export const DETAILS = {
     flash: "The ring and the disk flare.",
     hover: "None.",
   },
+  eventhorizon: {
+    about: "A black hole close up: a clean round shadow with a white crescent hugging it, and the glowing disk sweeping round and arching over its top, bent by its gravity. Near the hole the gas runs in white-hot streaks; further out it billows in clouds of dots, with dark gas drifting in front and the hole's light shining out through it in rays. Busy and grainy on purpose: colours change from character to character, streaks break up, patches of 0s and 1s drift by.",
+    message: "A band of the app's colour is drawn in from the rim of the disk, then the crescent flares in it.",
+    waiting: "Each app is a hot clump in its colour riding round near the hole. Rest your cursor on it for a moment to mark it seen: it fades away.",
+    flash: "Everything brightens.",
+    hover: "None.",
+  },
   planet: {
     about: "A ringed planet made of specks of light, in two colours. The globe turns slowly, the dust of the rings goes round, and the planet's shadow falls across them. Rim is a dark globe with a glowing edge; lantern glows from inside; crescent is lit from behind, a thin bright sliver with a wide shadow across the rings.",
     message: "The app's colour runs outward through the rings and the glow round the globe takes it, then fades.",
@@ -533,6 +540,16 @@ export const WALLPAPERS = [
     options: [
       { key: "view", label: "view", choices: [["", "trails"], ["sweep", "sweep"], ["gargantua", "gargantua"]] },
       { key: "tint", label: "palette", choices: [["", "default"], ["fire", "fire"], ["spectrum", "white, blue, red"], ["natural", "natural"], ["cool", "ice"], ["green", "AfterGlow green"]] },
+    ],
+    reacts: ["pulse", "lanterns", "flash"],
+  },
+  {
+    id: "eventhorizon",
+    name: "event horizon",
+    about: "A black hole close up, its disk of glowing gas in streaks, clouds and rays.",
+    tag: "sky",
+    options: [
+      { key: "tint", label: "palette", choices: [["", "violet"], ["fire", "fire"], ["cool", "ice"], ["teal", "teal"], ["green", "AfterGlow green"]] },
     ],
     reacts: ["pulse", "lanterns", "flash"],
   },

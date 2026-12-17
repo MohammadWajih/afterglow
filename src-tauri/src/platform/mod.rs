@@ -5,6 +5,9 @@
 //   restore_desktop()            on quit (or when the walls can't draw):
 //                                the user's own wallpaper back, repainted
 //   fullscreen_app_in_front()    a fullscreen app, game or presentation is up
+//   busy_on(screens)             per monitor: the edge stays off (macOS: a game
+//                                or a playing video in full screen; elsewhere
+//                                fullscreen_app_in_front for every monitor)
 //   on_battery()                 running on battery power
 //   has_battery()                this computer has a battery at all
 //   cpu_seconds()                CPU time of AfterGlow and its webviews so far
@@ -76,6 +79,13 @@ mod jump_none {
 }
 #[cfg(not(any(windows, target_os = "macos")))]
 pub use self::jump_none::*;
+
+/// Per monitor: is something in full screen that the edge must stay off?
+/// Here Windows' own "busy" answer, which is for every monitor at once.
+#[cfg(not(target_os = "macos"))]
+pub fn busy_on(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
+    vec![fullscreen_app_in_front(); screens.len()]
+}
 
 #[cfg(target_os = "macos")]
 mod macos;

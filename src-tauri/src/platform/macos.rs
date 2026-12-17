@@ -436,12 +436,17 @@ fn fullscreen_frame(w: &CGRect, d: &CGRect, notch: f64) -> bool {
 /// app's full-width windows stacked from top to bottom: a browser in full
 /// screen is its tab strip, toolbar and page, and none of them fills it.
 fn fullscreen_app(windows: &[(i32, CGRect)], d: &CGRect, notch: f64) -> bool {
-    if windows.iter().any(|(_, w)| fullscreen_frame(w, d, notch)) {
-        return true;
+    fullscreen_pid(windows, d, notch).is_some()
+}
+
+/// fullscreen_app, saying which app (its process id)
+fn fullscreen_pid(windows: &[(i32, CGRect)], d: &CGRect, notch: f64) -> Option<i32> {
+    if let Some((app, _)) = windows.iter().find(|(_, w)| fullscreen_frame(w, d, notch)) {
+        return Some(*app);
     }
     let (top, bottom) = (d.origin.y, d.origin.y + d.size.height);
     let wide = |w: &CGRect| (w.origin.x - d.origin.x).abs() < 1.0 && (w.size.width - d.size.width).abs() < 1.0 && w.origin.y > top - 1.0 && w.origin.y + w.size.height < bottom + 1.0;
-    windows.iter().any(|(app, _)| {
+    let stacked = |app: &i32| {
         // this app's rows, from the top down: each must start where the ones above end
         let mut rows: Vec<(f64, f64)> = windows.iter().filter(|(pid, w)| pid == app && wide(w)).map(|(_, w)| (w.origin.y, w.origin.y + w.size.height)).collect();
         rows.sort_by(|a, b| a.0.total_cmp(&b.0));
@@ -453,7 +458,102 @@ fn fullscreen_app(windows: &[(i32, CGRect)], d: &CGRect, notch: f64) -> bool {
             reach = reach.max(to);
         }
         reach > bottom - 1.0
-    })
+    };
+    windows.iter().map(|(app, _)| *app).find(stacked)
+}
+
+// ---- busy in full screen (the edge hides there) ----
+//
+// macOS has no "the user is busy" call like Windows'. Full screen alone is
+// how people work on a Mac, so it doesn't count; what counts is a game, or
+// anything keeping the display awake (a video, a slideshow, a call).
+
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOPMCopyAssertionsByProcess(by_pid: *mut CFDictionaryRef) -> i32;
+}
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFDictionaryGetCount(dict: CFDictionaryRef) -> isize;
+    fn CFDictionaryGetKeysAndValues(dict: CFDictionaryRef, keys: *mut *const c_void, values: *mut *const c_void);
+}
+unsafe extern "C" {
+    fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32; // libproc, in libSystem
+}
+
+/// Does a power assertion of this type keep the display awake?
+fn keeps_display_awake(kind: &str) -> bool {
+    kind == "NoDisplaySleepAssertion" || kind == "PreventUserIdleDisplaySleep"
+}
+
+/// Is another app keeping the display awake now (a playing video holds it,
+/// and lets go when paused)? None when macOS doesn't say.
+fn display_kept_awake() -> Option<bool> {
+    let me = std::process::id() as f64;
+    let key = CfStr::new("AssertType");
+    unsafe {
+        let mut by_pid: CFDictionaryRef = std::ptr::null();
+        if IOPMCopyAssertionsByProcess(&mut by_pid) != 0 {
+            return None;
+        }
+        if by_pid.is_null() {
+            return Some(false); // nobody holds any
+        }
+        let n = CFDictionaryGetCount(by_pid).max(0) as usize;
+        let (mut pids, mut lists) = (vec![std::ptr::null::<c_void>(); n], vec![std::ptr::null::<c_void>(); n]);
+        CFDictionaryGetKeysAndValues(by_pid, pids.as_mut_ptr(), lists.as_mut_ptr());
+        let mut awake = false;
+        for (pid, list) in pids.iter().zip(&lists) {
+            let mut id = 0i64;
+            if !CFNumberGetValue(*pid, CF_NUMBER_SINT64, &mut id as *mut i64 as *mut c_void) || id as f64 == me || CFGetTypeID(*list) != CFArrayGetTypeID() {
+                continue; // (ours: AfterGlow's own "keep awake")
+            }
+            awake |= (0..CFArrayGetCount(*list)).any(|i| info_string(CFArrayGetValueAtIndex(*list, i), key.0).is_some_and(|kind| keeps_display_awake(&kind)));
+        }
+        CFRelease(by_pid);
+        Some(awake)
+    }
+}
+
+/// The app bundle a program is in: the nearest folder ending in .app
+fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
+    program.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"))
+}
+
+/// Is this app category (LSApplicationCategoryType) a game's?
+fn game_category(category: &str) -> bool {
+    category.starts_with("public.app-category.") && category.ends_with("games")
+}
+
+/// Does this process belong to an app that calls itself a game?
+fn is_game(pid: i32) -> bool {
+    let mut path = [0u8; 4096];
+    let n = unsafe { proc_pidpath(pid, path.as_mut_ptr() as *mut c_void, path.len() as u32) };
+    if n <= 0 {
+        return false;
+    }
+    let program = std::path::PathBuf::from(String::from_utf8_lossy(&path[..n as usize]).into_owned());
+    let Some(bundle) = bundle_of(&program) else { return false };
+    let Ok(info) = plist::Value::from_file(bundle.join("Contents/Info.plist")) else { return false };
+    info.as_dictionary().and_then(|d| d.get("LSApplicationCategoryType")).and_then(|c| c.as_string()).is_some_and(game_category)
+}
+
+/// Per display (physical px and scale, as Tauri reports them): is something
+/// in full screen there that the edge must stay off? A game, or any app in
+/// full screen while the display is kept awake; also when that can't be told.
+pub fn busy_on(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
+    busy_on_by(screens, &app_windows(), &visible_frames(), display_kept_awake().unwrap_or(true), is_game)
+}
+
+fn busy_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[(i32, CGRect)], frames: &[(CGRect, CGRect, f64)], awake: bool, game: impl Fn(i32) -> bool) -> Vec<bool> {
+    screens
+        .iter()
+        .map(|&(x, y, w, h, scale)| {
+            let s = if scale > 0.0 { scale } else { 1.0 };
+            let d = CGRect { origin: CGPoint { x: x as f64 / s, y: y as f64 / s }, size: CGSize { width: w as f64 / s, height: h as f64 / s } };
+            fullscreen_pid(windows, &d, notch_of(&d, frames)).is_some_and(|app| awake || game(app))
+        })
+        .collect()
 }
 
 /// The notch strip of the display at `d` (0 without one)
@@ -1041,6 +1141,33 @@ mod tests {
     }
 
     #[test]
+    fn the_edge_stays_off_a_game_and_a_playing_video_only() {
+        let no_notch = [(rect(0.0, 0.0, 2560.0, 1440.0), rect(0.0, 30.0, 2560.0, 1410.0), 0.0), (rect(-2560.0, 0.0, 2560.0, 1440.0), rect(-2560.0, 25.0, 2560.0, 1415.0), 0.0)];
+        // a browser in full screen on DESK (three rows), an ordinary window on LEFT
+        let browser = [(7, rect(0.0, 0.0, 2560.0, 41.0)), (7, rect(0.0, 41.0, 2560.0, 81.0)), (7, rect(0.0, 122.0, 2560.0, 1318.0)), (9, rect(-2000.0, 200.0, 800.0, 600.0))];
+        let no_game = |_| false;
+        // working in it: not busy; a video playing: busy, on its own display only
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser, &no_notch, false, no_game), vec![false, false]);
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser, &no_notch, true, no_game), vec![true, false]);
+        // a game is busy whatever the display's state
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser, &no_notch, false, |app| app == 7), vec![true, false]);
+        // nothing in full screen: a video in a window doesn't make a display busy
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser[3..], &no_notch, true, no_game), vec![false, false]);
+
+        assert!(keeps_display_awake("NoDisplaySleepAssertion"), "Chrome's video wake lock, as measured");
+        assert!(keeps_display_awake("PreventUserIdleDisplaySleep"));
+        assert!(!keeps_display_awake("PreventUserIdleSystemSleep"), "the computer kept awake, not the display");
+        assert!(!keeps_display_awake("InternalPreventDisplaySleep"), "powerd's own, after any input");
+
+        assert!(game_category("public.app-category.games"));
+        assert!(game_category("public.app-category.action-games"));
+        assert!(!game_category("public.app-category.productivity"));
+        let program = std::path::Path::new("/Applications/Steam/steamapps/common/Game/Game.app/Contents/MacOS/Game");
+        assert_eq!(bundle_of(program), Some(std::path::Path::new("/Applications/Steam/steamapps/common/Game/Game.app")));
+        assert_eq!(bundle_of(std::path::Path::new("/usr/bin/true")), None);
+    }
+
+    #[test]
     fn the_strips_area_follows_the_menu_bar_and_dock_on_screen() {
         let frame = rect(0.0, 0.0, 2560.0, 1440.0);
         // a 30 pt menu bar and a 70 pt Dock at the bottom
@@ -1092,6 +1219,11 @@ mod tests {
         println!("on_battery (incl. Low Power Mode): {}", on_battery());
         println!("low_power_mode: {}", low_power_mode());
         println!("fullscreen_app_in_front: {}", fullscreen_app_in_front());
+        println!("display kept awake by another app: {:?}", display_kept_awake());
+        for d in displays() {
+            let app = fullscreen_pid(&app_windows(), &d, notch_of(&d, &visible_frames_here()));
+            println!("display {:?}: in full screen {app:?}, a game {:?}", (d.origin.x, d.origin.y), app.map(is_game));
+        }
         for d in displays() {
             println!("display {:?}: menu bar and Dock on screen {:?}", (d.origin.x, d.origin.y, d.size.width, d.size.height), bars_on(&d));
             // (1x displays: points are px)

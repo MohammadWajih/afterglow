@@ -8,8 +8,9 @@
 // The windows only exist while they're needed: made when something waits on
 // a covered monitor, gone LINGER after nothing does (and with the last one,
 // the native strips' thread).
-// Never shown over a fullscreen app (a game, exclusive fullscreen, a
-// presentation: platform::fullscreen_app_in_front), while paused from the tray, during Do
+// Never shown over a game, a video or a presentation in full screen
+// (platform::busy_on, per monitor; on a Mac an app in full screen that is
+// none of those is how people work, and gets the edge), while paused from the tray, during Do
 // Not Disturb (when the user wants that quiet), while AfterGlow is quiet
 // (hover.rs) or while OLED care rests the screen.
 //
@@ -328,18 +329,22 @@ fn tick(app: &AppHandle) {
     }
     let allowed = (cfg.on || trying)
         && !items.is_empty()
-        && !platform::fullscreen_app_in_front()
         // (nor over the lock screen, an app on the ordinary desktop on Windows 11)
         && !platform::session_locked()
         && (trying || !(app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed) || host::resting_now(app) || (quiet_dnd && platform::do_not_disturb())));
 
     // where the strips go, and on which monitors they're wanted
     let mut wanted: Vec<(Rect, f64, bool)> = Vec::new();
+    let mut busy = false;
     if cfg.on || trying {
         let monitors = app.available_monitors().unwrap_or_default();
         let full: Vec<(i32, i32, u32, u32, f64)> = monitors.iter().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())).collect();
         let hidden = if allowed && !trying { platform::covered(&full) } else { vec![trying && allowed; full.len()] };
-        for (m, show) in monitors.iter().zip(hidden) {
+        // (a game, a video or a presentation in full screen: not there)
+        let off = platform::busy_on(&full);
+        busy = off.iter().any(|&b| b);
+        for ((m, show), off) in monitors.iter().zip(hidden).zip(off) {
+            let show = show && !off;
             wanted.push((strip_of(work_area(m), m.scale_factor(), &cfg.side), m.scale_factor(), show));
         }
     }
@@ -381,7 +386,7 @@ fn tick(app: &AppHandle) {
     };
     #[cfg(any(windows, target_os = "macos"))]
     {
-        let fullscreen = (!make.is_empty() || !turn.is_empty()) && platform::fullscreen_app_in_front();
+        let fullscreen = (!make.is_empty() || !turn.is_empty()) && busy;
         native_strips(app, make, close, turn, fullscreen, &strips, &items, &cfg);
     }
     // other systems have no strips

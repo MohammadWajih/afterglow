@@ -27,10 +27,10 @@
 //!
 //!   ?tint=fire|cool|teal|green (violet is the default)
 
-use super::worldmap::{cell_texture, cpu, glow};
+use super::worldmap::{cpu, glow};
 use super::{Device, Look, Opts, Out, Painter, Target, night};
 use crate::cpu::Frame;
-use crate::gpu::{Dims, FULL, FontSize, Gpu, Layers, PassSpec, whole_px};
+use crate::gpu::{Dims, FULL, FontSize, Gpu, HALF, Layers, PassSpec, TexSpec, whole_px};
 use crate::noise::{hash, smooth};
 use std::f32::consts::{PI, TAU};
 
@@ -279,9 +279,42 @@ struct Hit {
     cloud: f32,
 }
 
+/// On the graphics card every cell is worked out in eventhorizon.wgsl; the CPU
+/// only sends the waiting apps, the messages and this frame's dust. On the CPU
+/// (the fallback) the same maths runs here, for half the rows each frame.
 enum Draws {
-    Gpu { layers: Layers, cells: wgpu::Texture, glow: wgpu::Texture },
+    Gpu { layers: Layers, dust: wgpu::Texture },
     Cpu(cpu::Draw),
+}
+
+/// The numbers the shader is written with (the same as the CPU's)
+fn consts() -> String {
+    format!(
+        "const NL: f32 = {NL:?};\nconst RIN: f32 = {RIN:?};\nconst LRS: f32 = {:?};\nconst SPEED: f32 = {SPEED:?};\nconst GAIN: f32 = {GAIN:?};\nconst PERIOD: f32 = {PERIOD:?};\nconst CHAOS: f32 = {CHAOS:?};\nconst BR: f32 = {BR:?};\nconst GAS: f32 = {GAS:?};\nconst OCC: f32 = {OCC:?};\nconst THR: f32 = {THR:?};\nconst SHAFT: f32 = {SHAFT:?};\nconst SHS: f32 = {SHS:?};\nconst PI: f32 = {PI:?};\n",
+        (ROUT / RIN).ln()
+    )
+}
+
+/// A texture of numbers made once (the trace, the noise tables, the palette)
+fn data_texture(gpu: &Gpu, w: usize, h: usize, format: wgpu::TextureFormat, bytes: &[u8]) -> wgpu::Texture {
+    let texture = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("eventhorizon data"),
+        size: wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
+    let per = bytes.len() / (w * h).max(1);
+    gpu.queue.write_texture(
+        texture.as_image_copy(),
+        bytes,
+        wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((w * per) as u32), rows_per_image: None },
+        wgpu::Extent3d { width: w as u32, height: h as u32, depth_or_array_layers: 1 },
+    );
+    texture
 }
 
 pub struct EventHorizon {
@@ -341,6 +374,8 @@ pub struct EventHorizon {
     picture: Vec<[f32; 4]>,
     /// the waiting app the cursor rests on, since when (its clump dims)
     resting: Option<(String, f64)>,
+    /// this frame's dust for the graphics card
+    dust_px: Vec<u8>,
     draws: Draws,
 }
 
@@ -407,15 +442,59 @@ impl EventHorizon {
             }
         }
         let n = cols * rows;
+        let colours: Vec<Rgb> = {
+            let st = stops(opts);
+            (0..256).map(|k| EventHorizon::pal_of(&st, k as f32 / 255.0)).collect()
+        };
+        let from_hole: Vec<(f32, f32)> = (0..n)
+            .map(|c| {
+                let d = (((c % cols) as f32 + 0.5) * dims.cw - cx).hypot(((c / cols) as f32 + 0.5) * dims.ch - cy);
+                (d, (-d / (rs * 2.4)).exp())
+            })
+            .collect();
+        let streaks = Table::new(NL as usize + 1, 1024, |l, u| {
+            smooth(0.32, 0.82, 0.62 * vnp(u * 36.0 + l * 5.3, l * 1.7, 11, 36) + 0.38 * vnp(u * 90.0 + l * 2.1, l * 3.1, 12, 90))
+        });
+        let chips = Table::new(2 * NL as usize + 1, 2048, |l, u| vnp(u * 70.0 + l * 3.7, l * 0.61, 41, 70) * 0.6 + vnp(u * 160.0, l * 1.3, 42, 160) * 0.4);
+        let mottle = Table::new(2 * NL as usize + 1, 1024, |l, u| vnp(u * 40.0 + l * 1.1, l * 0.33, 44, 40));
         let draws = match gpu {
             Some(gpu) => {
-                let cells = cell_texture(gpu, &dims, wgpu::TextureFormat::Rgba8Unorm);
-                let glow = cell_texture(gpu, &dims, FULL);
-                // the world map's picture: crisp characters over a soft glow (and no city halos)
-                let parts = [include_str!("../common.wgsl"), "const DIRECT = true;\nconst BYTES = true;\nconst SOFT = false;\nconst CRT = false;\n", include_str!("../night.wgsl"), include_str!("worldmap.wgsl")];
-                let passes = [PassSpec { entry: "fs_map", uniform: true, out: &[], ins: &[(1, 0), (3, 1)], atlas: Some(2), sampler: None }];
-                let views = vec![cells.create_view(&Default::default()), glow.create_view(&Default::default())];
-                Draws::Gpu { layers: Layers::new(gpu, to.format, dims, "eventhorizon", &parts, GLYPHS, &[], views, &passes, night::X_LEN), cells, glow }
+                // the trace: each crossing (radius, angle, brightening, log radius), and what else the cell knows
+                let floats = |f: &dyn Fn(&Ray, usize) -> [f32; 4]| -> Vec<u8> { rays.iter().enumerate().flat_map(|(c, r)| f(r, c)).flat_map(f32::to_le_bytes).collect() };
+                let hit = |k: usize| floats(&|r: &Ray, _| if (r.hits as usize) > k { [r.r[k], r.az[k], r.g[k], r.lr[k]] } else { [1.0, 0.0, 0.0, 0.0] });
+                let info = floats(&|r: &Ray, _| [r.hits as f32, r.ring, r.star, r.angf]);
+                let info2 = floats(&|r: &Ray, c| [if r.hole { 1.0 } else { 0.0 }, r.lpc, from_hole[c].0, from_hole[c].1]);
+                let table = |t: &Table| -> Vec<u8> { t.v.iter().flat_map(|v| v.to_le_bytes()).collect() };
+                let palette: Vec<u8> = colours.iter().flat_map(|c| [c[0], c[1], c[2], 1.0]).flat_map(f32::to_le_bytes).collect();
+                let cell_data = |bytes: Vec<u8>| data_texture(gpu, cols, rows, FULL, &bytes).create_view(&Default::default());
+                let table_data = |t: &Table| data_texture(gpu, t.n, t.lanes, wgpu::TextureFormat::R32Float, &table(t)).create_view(&Default::default());
+                let dust = data_texture(gpu, cols, rows, wgpu::TextureFormat::Rgba8Unorm, &vec![0u8; n * 4]);
+                let extra = vec![
+                    cell_data(hit(0)),
+                    cell_data(hit(1)),
+                    cell_data(hit(2)),
+                    cell_data(info),
+                    cell_data(info2),
+                    table_data(&streaks),
+                    table_data(&chips),
+                    table_data(&mottle),
+                    data_texture(gpu, 256, 1, FULL, &palette).create_view(&Default::default()),
+                    dust.create_view(&Default::default()),
+                ];
+                // made: 0 light, 1 dark gas &c, 2 stroke &c, 3 the cells, 4 5 the glow's sources, 6 7 blurred across, 8 the glow
+                let cells = |format| TexSpec { size: None, format };
+                let made = [cells(FULL), cells(HALF), cells(HALF), cells(wgpu::TextureFormat::Rgba8Unorm), cells(HALF), cells(HALF), cells(HALF), cells(HALF), cells(FULL)];
+                let passes = [
+                    PassSpec { entry: "fs_light", uniform: true, out: &[0, 1, 2], ins: &[(4, 9), (5, 10), (6, 11), (7, 12), (8, 13), (9, 14), (10, 15), (11, 16), (12, 17)], atlas: None, sampler: None },
+                    PassSpec { entry: "fs_cells", uniform: true, out: &[3, 4, 5], ins: &[(7, 12), (8, 13), (12, 17), (13, 0), (14, 1), (15, 2), (16, 18)], atlas: None, sampler: None },
+                    PassSpec { entry: "fs_blur_h", uniform: true, out: &[6, 7], ins: &[(17, 4), (18, 5)], atlas: None, sampler: None },
+                    PassSpec { entry: "fs_blur_v", uniform: false, out: &[8], ins: &[(19, 6), (20, 7)], atlas: None, sampler: None },
+                    // the world map's picture: crisp characters over a soft glow (and no city halos)
+                    PassSpec { entry: "fs_map", uniform: true, out: &[], ins: &[(1, 3), (3, 8)], atlas: Some(2), sampler: None },
+                ];
+                let consts = consts();
+                let parts = [include_str!("../common.wgsl"), "const DIRECT = true;\nconst BYTES = true;\nconst SOFT = false;\nconst CRT = false;\n", include_str!("../night.wgsl"), include_str!("worldmap.wgsl"), &consts, include_str!("eventhorizon.wgsl")];
+                Draws::Gpu { layers: Layers::new(gpu, to.format, dims, "eventhorizon", &parts, GLYPHS, &made, extra, &passes, night::X_LEN), dust }
             }
             None => Draws::Cpu(cpu::Draw::new(&dims, GLYPHS)),
         };
@@ -427,24 +506,14 @@ impl EventHorizon {
             cx,
             cy,
             rs,
-            colours: {
-                let st = stops(opts);
-                (0..256).map(|k| EventHorizon::pal_of(&st, k as f32 / 255.0)).collect()
-            },
+            colours,
             rays,
             fixed,
             busy,
-            from_hole: (0..n)
-                .map(|c| {
-                    let d = (((c % cols) as f32 + 0.5) * dims.cw - cx).hypot(((c / cols) as f32 + 0.5) * dims.ch - cy);
-                    (d, (-d / (rs * 2.4)).exp())
-                })
-                .collect(),
-            streaks: Table::new(NL as usize + 1, 1024, |l, u| {
-                smooth(0.32, 0.82, 0.62 * vnp(u * 36.0 + l * 5.3, l * 1.7, 11, 36) + 0.38 * vnp(u * 90.0 + l * 2.1, l * 3.1, 12, 90))
-            }),
-            chips: Table::new(2 * NL as usize + 1, 2048, |l, u| vnp(u * 70.0 + l * 3.7, l * 0.61, 41, 70) * 0.6 + vnp(u * 160.0, l * 1.3, 42, 160) * 0.4),
-            mottle: Table::new(2 * NL as usize + 1, 1024, |l, u| vnp(u * 40.0 + l * 1.1, l * 0.33, 44, 40)),
+            from_hole,
+            streaks,
+            chips,
+            mottle,
             spots,
             blob,
             trails,
@@ -470,6 +539,7 @@ impl EventHorizon {
             spare: Vec::new(),
             picture: vec![[0.0; 4]; n],
             resting: None,
+            dust_px: Vec::new(),
             draws,
         }
     }
@@ -532,10 +602,9 @@ impl EventHorizon {
         }
     }
 
-    /// The light of every cell this frame, before the hole's light is shone through it
-    fn light(&mut self, t: f32, now: f64, look: &Look, flash: f32) {
-        let apps = look.apps;
-        // each in its place, drifting a little round it (slowly: the cursor must be able to rest on one)
+    /// The waiting apps' clumps this frame: each in its place, drifting a little
+    /// round it (slowly: the cursor must be able to rest on one); seen ones fading where they were
+    fn clumps_now(&self, t: f32, now: f64, apps: &crate::apps::Apps) -> Vec<Clump> {
         let at_of = |i: usize| {
             let (x, y) = self.spots[i % 8];
             let k = i as f32 * 1.7;
@@ -554,8 +623,12 @@ impl EventHorizon {
             let (x, y) = at_of(l.i);
             clumps.push(Clump { x, y, fade: apps.left(l, now).max(0.0), bright: 1.0, colour: l.colour, k: None });
         }
+        clumps
+    }
+
+    /// The messages' bands drawn in from the rim (seconds since, colour), and the crescent's flare after one
+    fn messages_now(now: f64, apps: &crate::apps::Apps) -> (Vec<(f32, Rgb)>, f32, Rgb) {
         let band: Vec<(f32, Rgb)> = apps.messages.iter().map(|m| ((now - m.t0) as f32, m.colour)).filter(|(e, _)| *e < 4.0).collect();
-        // after a message the crescent flares in its colour
         let (ring_a, ring_c) = apps
             .messages
             .iter()
@@ -564,6 +637,28 @@ impl EventHorizon {
             .map(|(e, c)| ((e * 5.0).min(1.0) * (-e * 1.4).exp(), c))
             .max_by(|a, b| a.0.total_cmp(&b.0))
             .unwrap_or((0.0, [1.0; 3]));
+        (band, ring_a, ring_c)
+    }
+
+    /// The waiting app whose clump is at cell c (as the shader decides it: the last one strong enough there)
+    fn app_at(&self, c: usize, clumps: &[Clump]) -> Option<usize> {
+        if self.rays[c].hits == 0 {
+            return None;
+        }
+        let (px, py) = (((c % self.cols) as f32 + 0.5) * self.cw, ((c / self.cols) as f32 + 0.5) * self.ch);
+        let mut found = None;
+        for cl in clumps {
+            let (dx, dy) = ((px - cl.x) / self.blob, (py - cl.y) / (self.blob * 0.8));
+            if let (true, Some(k)) = ((-(dx * dx + dy * dy)).exp() * cl.fade > 0.35, cl.k) {
+                found = Some(k);
+            }
+        }
+        found
+    }
+
+    /// The light of every cell this frame, before the hole's light is shone through it
+    fn light(&mut self, t: f32, now: f64, look: &Look, flash: f32, clumps: &[Clump]) {
+        let (band, ring_a, ring_c) = Self::messages_now(now, look.apps);
         let (cols, cw, ch) = (self.cols, self.cw, self.ch);
         let eighth = (self.tick % 8) as usize;
         let all = self.tick == 0;
@@ -605,7 +700,7 @@ impl EventHorizon {
             if ray.hits > 0 && !clumps.is_empty() {
                 let (px, py) = (((c % cols) as f32 + 0.5) * cw, ((c / cols) as f32 + 0.5) * ch);
                 let (mut add, mut cm) = ([0.0f32; 3], 0.0f32);
-                for cl in &clumps {
+                for cl in clumps {
                     let (dx, dy) = ((px - cl.x) / self.blob, (py - cl.y) / (self.blob * 0.8));
                     let d2 = dx * dx + dy * dy;
                     if d2 > 9.0 {
@@ -806,6 +901,33 @@ impl EventHorizon {
         }
     }
 
+    /// This frame's dust for the graphics card: per cell its strength (red, / 0.4) and a glint (green, / 1.3);
+    /// the shader adds it where nothing else shines
+    fn dust_cells(&self, t: f32, into: &mut Vec<u8>) {
+        let (cols, rows, cw, ch) = (self.cols, self.rows, self.cw, self.ch);
+        let (wp, hp) = (cols as f32 * cw, rows as f32 * ch);
+        into.clear();
+        into.resize(cols * rows * 4, 0);
+        for tr in &self.trails {
+            let s = t * tr.v;
+            for k in 0..tr.len {
+                let x = (tr.x * wp + tr.dx * (s - k as f32 * cw * 1.6)).rem_euclid(wp);
+                let y = (tr.y * hp + tr.dy * (s - k as f32 * ch * 1.3)).rem_euclid(hp);
+                let c = (y / ch) as usize * cols + (x / cw) as usize;
+                if c >= cols * rows {
+                    continue;
+                }
+                let byte = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+                if k == 0 && tr.glint {
+                    into[c * 4 + 1] = into[c * 4 + 1].max(byte((0.9 + 0.3 * (t * 2.0 + tr.ph).sin()) / 1.3));
+                } else {
+                    let f = tr.b * (1.0 - k as f32 / tr.len as f32) * (0.7 + 0.3 * (t * 1.3 + tr.ph + k as f32).sin());
+                    into[c * 4] = into[c * 4].max(byte(f / 0.4));
+                }
+            }
+        }
+    }
+
     /// Each cell's character and colour, and the glow behind
     fn characters_and_glow(&mut self, t: f32) {
         let (cols, rows) = (self.cols, self.rows);
@@ -903,10 +1025,14 @@ impl EventHorizon {
     fn frame(&mut self, out: &mut Out, look: &Look) -> Option<String> {
         let (t, now) = (look.t as f32, look.now);
         let flash = look.apps.flash(now);
-        self.light(t, now, look, flash);
-        self.shafts(t);
-        self.dust(t);
-        self.characters_and_glow(t);
+        let clumps = self.clumps_now(t, now, look.apps);
+        let on_cpu = matches!(self.draws, Draws::Cpu(_));
+        if on_cpu {
+            self.light(t, now, look, flash, &clumps);
+            self.shafts(t);
+            self.dust(t);
+            self.characters_and_glow(t);
+        }
         self.tick += 1;
         // the waiting app under the cursor: its clump in the cell there, or the
         // nearest one within a row or so (a clump can be thin where the disk is squeezed)
@@ -914,38 +1040,53 @@ impl EventHorizon {
             let (ci, cj) = ((x / self.cw).floor() as i32, (y / self.ch).floor() as i32);
             let reach = (1.4 * self.ch).max(12.0);
             let (ri, rj) = ((reach / self.cw).ceil() as i32, (reach / self.ch).ceil() as i32);
-            let mut best: Option<(f32, i32)> = None;
+            let mut best: Option<(f32, usize)> = None;
             for j in (cj - rj)..=(cj + rj) {
                 for i in (ci - ri)..=(ci + ri) {
                     if i < 0 || j < 0 || i >= self.cols as i32 || j >= self.rows as i32 {
                         continue;
                     }
-                    let k = self.app[j as usize * self.cols + i as usize];
-                    if k < 0 {
-                        continue;
-                    }
+                    let Some(k) = self.app_at(j as usize * self.cols + i as usize, &clumps) else { continue };
                     let d = ((i as f32 + 0.5) * self.cw - x).hypot((j as f32 + 0.5) * self.ch - y);
                     if d <= reach && best.is_none_or(|b| d < b.0) {
                         best = Some((d, k));
                     }
                 }
             }
-            best.and_then(|(_, k)| look.apps.waiting.get(k as usize).map(|a| a.source.clone()))
+            best.and_then(|(_, k)| look.apps.waiting.get(k).map(|a| a.source.clone()))
         });
         match (&over, &self.resting) {
             (Some(s), Some((r, _))) if s == r => {}
             (Some(s), _) => self.resting = Some((s.clone(), now)),
             (None, _) => self.resting = None,
         }
+        if !on_cpu {
+            let mut px = std::mem::take(&mut self.dust_px);
+            self.dust_cells(t, &mut px);
+            self.dust_px = px;
+        }
         let (cols, rows) = (self.cols, self.rows);
         match (&mut self.draws, out) {
-            (Draws::Gpu { layers, cells, glow }, Out::Gpu(gpu, target)) => {
+            (Draws::Gpu { layers, dust }, Out::Gpu(gpu, target)) => {
+                // the numbers for the shader (eventhorizon.wgsl's u.x)
+                let mut x = vec![[0.0f32; 4]; 24];
+                x[1] = [self.cx, self.cy, self.rs, self.blob];
+                let (band, ring_a, ring_c) = Self::messages_now(now, look.apps);
+                let clumps = &clumps[..clumps.len().min(8)];
+                let band = &band[..band.len().min(4)];
+                x[2] = [flash, ring_a, clumps.len() as f32, band.len() as f32];
+                x[3] = [ring_c[0], ring_c[1], ring_c[2], 0.0];
+                for (k, cl) in clumps.iter().enumerate() {
+                    x[4 + 2 * k] = [cl.x, cl.y, cl.fade, cl.bright];
+                    x[5 + 2 * k] = [cl.colour[0], cl.colour[1], cl.colour[2], cl.k.map_or(-1.0, |k| k as f32)];
+                }
+                for (k, (e, c)) in band.iter().enumerate() {
+                    x[20 + k] = [*e, c[0], c[1], c[2]];
+                }
                 let size = wgpu::Extent3d { width: cols as u32, height: rows as u32, depth_or_array_layers: 1 };
-                let rows_of = |bytes: usize| wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((cols * bytes) as u32), rows_per_image: None };
-                gpu.queue.write_texture(cells.as_image_copy(), &self.cell, rows_of(4), size);
-                gpu.queue.write_texture(glow.as_image_copy(), bytemuck::cast_slice(&self.picture), rows_of(16), size);
-                // no halos (worldmap.wgsl's city lights)
-                layers.draw(gpu, target, t, 0.0, 0.0, &[[0.0; 4]]);
+                let layout = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some((cols * 4) as u32), rows_per_image: None };
+                gpu.queue.write_texture(dust.as_image_copy(), &self.dust_px, layout, size);
+                layers.draw(gpu, target, t, 0.0, 0.0, &x);
             }
             (Draws::Cpu(draw), Out::Cpu(frame)) => draw.draw(frame, &self.cell, &self.picture, &[], [0.0; 3]),
             _ => {}

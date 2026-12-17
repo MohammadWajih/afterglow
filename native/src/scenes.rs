@@ -176,7 +176,7 @@ pub const ALL: &[Scene] = &[
     Scene { name: "magnet", fps: 20, make: magnet::magnet, cpu: Some(Cpu { make: magnet::magnet_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "sakura", fps: 20, make: sakura::sakura, cpu: Some(Cpu { make: sakura::sakura_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "constellation", fps: 15, make: constellation::constellation, cpu: Some(Cpu { make: constellation::constellation_cpu, fps: 15, slowed: false, by_look: None }) },
-    Scene { name: "eventhorizon", fps: 15, make: eventhorizon::eventhorizon, cpu: Some(Cpu { make: eventhorizon::eventhorizon_cpu, fps: 10, slowed: false, by_look: None }) },
+    Scene { name: "eventhorizon", fps: 20, make: eventhorizon::eventhorizon, cpu: Some(Cpu { make: eventhorizon::eventhorizon_cpu, fps: 10, slowed: false, by_look: None }) },
     Scene { name: "blackhole", fps: 20, make: black_hole, cpu: Some(Cpu { make: black_hole_cpu, fps: 15, slowed: false, by_look: Some(black_hole_cpu_rate) }) },
     Scene { name: "startrails", fps: 20, make: startrails::startrails, cpu: Some(Cpu { make: startrails::startrails_cpu, fps: 15, slowed: false, by_look: None }) },
     Scene { name: "clock", fps: 30, make: clock::clock, cpu: Some(Cpu { make: clock::clock_cpu, fps: 15, slowed: false, by_look: None }) },

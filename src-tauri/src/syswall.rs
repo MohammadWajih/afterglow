@@ -111,6 +111,19 @@ pub fn apply(app: &AppHandle) {
             }
             pictures.push((w, h, file));
         }
+        // Never while the PC is locked: Windows' lock screen (and a Mac's)
+        // shows these very pictures, and changing them under it as the
+        // monitors came back left it deaf to keys and clicks. Set once unlocked.
+        let mut said = false;
+        while platform::session_locked() {
+            if TURN.load(Ordering::SeqCst) != turn {
+                return;
+            }
+            if !std::mem::replace(&mut said, true) {
+                crate::alog!("afterglow: system wallpaper: the PC is locked; set once it's unlocked");
+            }
+            std::thread::sleep(Duration::from_secs(2));
+        }
         if TURN.load(Ordering::SeqCst) != turn {
             return;
         }

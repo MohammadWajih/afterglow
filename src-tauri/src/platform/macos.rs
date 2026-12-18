@@ -328,6 +328,7 @@ unsafe extern "C" {
     fn CGRectMakeWithDictionaryRepresentation(dict: CFDictionaryRef, rect: *mut CGRect) -> bool;
     fn CGGetActiveDisplayList(max: u32, displays: *mut u32, count: *mut u32) -> i32;
     fn CGDisplayBounds(display: u32) -> CGRect;
+    fn CGWindowLevelForKey(key: i32) -> i32;
     static kCGWindowLayer: CFStringRef;
     static kCGWindowBounds: CFStringRef;
     static kCGWindowOwnerPID: CFStringRef;
@@ -346,6 +347,9 @@ const EXCLUDE_DESKTOP: u32 = 1 << 4; // kCGWindowListExcludeDesktopElements
 const CF_NUMBER_SINT64: isize = 4; // kCFNumberSInt64Type
 const CF_NUMBER_FLOAT64: isize = 6; // kCFNumberFloat64Type
 const UTF8: u32 = 0x0800_0100; // kCFStringEncodingUTF8
+const DOCK_LEVEL_KEY: i32 = 7; // kCGDockWindowLevelKey
+const MENU_LEVEL_KEY: i32 = 8; // kCGMainMenuWindowLevelKey
+const CURSOR_LEVEL_KEY: i32 = 19; // kCGCursorWindowLevelKey
 
 /// A number from a window's info dictionary (as f64), if present
 unsafe fn info_number(info: CFDictionaryRef, key: CFStringRef, ty: isize) -> Option<f64> {
@@ -366,6 +370,11 @@ unsafe fn info_number(info: CFDictionaryRef, key: CFStringRef, ty: isize) -> Opt
 
 /// The frames (in points) of other apps' ordinary, visible windows on screen
 fn app_window_frames() -> Vec<CGRect> {
+    app_windows().into_iter().map(|(_, r)| r).collect()
+}
+
+/// app_window_frames, each with its app's process id
+fn app_windows() -> Vec<(i32, CGRect)> {
     let mut out = Vec::new();
     let me = std::process::id() as f64;
     unsafe {
@@ -378,16 +387,14 @@ fn app_window_frames() -> Vec<CGRect> {
             if info_number(info, kCGWindowLayer, CF_NUMBER_SINT64) != Some(0.0) {
                 continue; // menu bar, Dock, overlays, our own desktop-level windows
             }
-            if info_number(info, kCGWindowOwnerPID, CF_NUMBER_SINT64) == Some(me) {
-                continue;
-            }
+            let Some(pid) = info_number(info, kCGWindowOwnerPID, CF_NUMBER_SINT64).filter(|&pid| pid != me) else { continue };
             if info_number(info, kCGWindowAlpha, CF_NUMBER_FLOAT64).unwrap_or(1.0) < 0.1 {
                 continue; // invisible
             }
             let bounds = CFDictionaryGetValue(info, kCGWindowBounds);
             let mut r = CGRect::default();
             if !bounds.is_null() && CGRectMakeWithDictionaryRepresentation(bounds, &mut r) && r.size.width > 1.0 && r.size.height > 1.0 {
-                out.push(r);
+                out.push((pid as i32, r));
             }
         }
         CFRelease(list);
@@ -425,6 +432,137 @@ fn fullscreen_frame(w: &CGRect, d: &CGRect, notch: f64) -> bool {
         && (top.abs() < 1.0 || (notch > 0.0 && top > -1.0 && top <= notch + 1.0))
 }
 
+/// Is an app in full screen on display `d`? One window that fills it, or one
+/// app's full-width windows stacked from top to bottom: a browser in full
+/// screen is its tab strip, toolbar and page, and none of them fills it.
+fn fullscreen_app(windows: &[(i32, CGRect)], d: &CGRect, notch: f64) -> bool {
+    fullscreen_pid(windows, d, notch).is_some()
+}
+
+/// fullscreen_app, saying which app (its process id)
+fn fullscreen_pid(windows: &[(i32, CGRect)], d: &CGRect, notch: f64) -> Option<i32> {
+    if let Some((app, _)) = windows.iter().find(|(_, w)| fullscreen_frame(w, d, notch)) {
+        return Some(*app);
+    }
+    let (top, bottom) = (d.origin.y, d.origin.y + d.size.height);
+    let wide = |w: &CGRect| (w.origin.x - d.origin.x).abs() < 1.0 && (w.size.width - d.size.width).abs() < 1.0 && w.origin.y > top - 1.0 && w.origin.y + w.size.height < bottom + 1.0;
+    let stacked = |app: &i32| {
+        // this app's rows, from the top down: each must start where the ones above end
+        let mut rows: Vec<(f64, f64)> = windows.iter().filter(|(pid, w)| pid == app && wide(w)).map(|(_, w)| (w.origin.y, w.origin.y + w.size.height)).collect();
+        rows.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut reach = top + notch;
+        for (from, to) in rows {
+            if from > reach + 1.0 {
+                break;
+            }
+            reach = reach.max(to);
+        }
+        reach > bottom - 1.0
+    };
+    windows.iter().map(|(app, _)| *app).find(stacked)
+}
+
+// ---- busy in full screen (the edge hides there) ----
+//
+// macOS has no "the user is busy" call like Windows'. Full screen alone is
+// how people work on a Mac, so it doesn't count; what counts is a game, or
+// anything keeping the display awake (a video, a slideshow, a call).
+
+#[link(name = "IOKit", kind = "framework")]
+unsafe extern "C" {
+    fn IOPMCopyAssertionsByProcess(by_pid: *mut CFDictionaryRef) -> i32;
+}
+#[link(name = "CoreFoundation", kind = "framework")]
+unsafe extern "C" {
+    fn CFDictionaryGetCount(dict: CFDictionaryRef) -> isize;
+    fn CFDictionaryGetKeysAndValues(dict: CFDictionaryRef, keys: *mut *const c_void, values: *mut *const c_void);
+}
+unsafe extern "C" {
+    fn proc_pidpath(pid: i32, buffer: *mut c_void, size: u32) -> i32; // libproc, in libSystem
+}
+
+/// Does a power assertion of this type keep the display awake?
+fn keeps_display_awake(kind: &str) -> bool {
+    kind == "NoDisplaySleepAssertion" || kind == "PreventUserIdleDisplaySleep"
+}
+
+/// Is another app keeping the display awake now (a playing video holds it,
+/// and lets go when paused)? None when macOS doesn't say.
+fn display_kept_awake() -> Option<bool> {
+    let me = std::process::id() as f64;
+    let key = CfStr::new("AssertType");
+    unsafe {
+        let mut by_pid: CFDictionaryRef = std::ptr::null();
+        if IOPMCopyAssertionsByProcess(&mut by_pid) != 0 {
+            return None;
+        }
+        if by_pid.is_null() {
+            return Some(false); // nobody holds any
+        }
+        let n = CFDictionaryGetCount(by_pid).max(0) as usize;
+        let (mut pids, mut lists) = (vec![std::ptr::null::<c_void>(); n], vec![std::ptr::null::<c_void>(); n]);
+        CFDictionaryGetKeysAndValues(by_pid, pids.as_mut_ptr(), lists.as_mut_ptr());
+        let mut awake = false;
+        for (pid, list) in pids.iter().zip(&lists) {
+            let mut id = 0i64;
+            if !CFNumberGetValue(*pid, CF_NUMBER_SINT64, &mut id as *mut i64 as *mut c_void) || id as f64 == me || CFGetTypeID(*list) != CFArrayGetTypeID() {
+                continue; // (ours: AfterGlow's own "keep awake")
+            }
+            awake |= (0..CFArrayGetCount(*list)).any(|i| info_string(CFArrayGetValueAtIndex(*list, i), key.0).is_some_and(|kind| keeps_display_awake(&kind)));
+        }
+        CFRelease(by_pid);
+        Some(awake)
+    }
+}
+
+/// The app bundle a program is in: the nearest folder ending in .app
+fn bundle_of(program: &std::path::Path) -> Option<&std::path::Path> {
+    program.ancestors().find(|p| p.extension().is_some_and(|e| e == "app"))
+}
+
+/// Is this app category (LSApplicationCategoryType) a game's?
+fn game_category(category: &str) -> bool {
+    category.starts_with("public.app-category.") && category.ends_with("games")
+}
+
+/// Does this process belong to an app that calls itself a game?
+fn is_game(pid: i32) -> bool {
+    let mut path = [0u8; 4096];
+    let n = unsafe { proc_pidpath(pid, path.as_mut_ptr() as *mut c_void, path.len() as u32) };
+    if n <= 0 {
+        return false;
+    }
+    let program = std::path::PathBuf::from(String::from_utf8_lossy(&path[..n as usize]).into_owned());
+    let Some(bundle) = bundle_of(&program) else { return false };
+    let Ok(info) = plist::Value::from_file(bundle.join("Contents/Info.plist")) else { return false };
+    info.as_dictionary().and_then(|d| d.get("LSApplicationCategoryType")).and_then(|c| c.as_string()).is_some_and(game_category)
+}
+
+/// A game in full screen on any display: it holds the screensaver back (an
+/// ordinary app in full screen doesn't; a video keeps the screen on itself)
+pub fn game_in_full_screen() -> bool {
+    let (windows, screens) = (app_windows(), visible_frames());
+    displays().iter().any(|d| fullscreen_pid(&windows, d, notch_of(d, &screens)).is_some_and(is_game))
+}
+
+/// Per display (physical px and scale, as Tauri reports them): is something
+/// in full screen there that the edge must stay off? A game, or any app in
+/// full screen while the display is kept awake; also when that can't be told.
+pub fn busy_on(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
+    busy_on_by(screens, &app_windows(), &visible_frames(), display_kept_awake().unwrap_or(true), is_game)
+}
+
+fn busy_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[(i32, CGRect)], frames: &[(CGRect, CGRect, f64)], awake: bool, game: impl Fn(i32) -> bool) -> Vec<bool> {
+    screens
+        .iter()
+        .map(|&(x, y, w, h, scale)| {
+            let s = if scale > 0.0 { scale } else { 1.0 };
+            let d = CGRect { origin: CGPoint { x: x as f64 / s, y: y as f64 / s }, size: CGSize { width: w as f64 / s, height: h as f64 / s } };
+            fullscreen_pid(windows, &d, notch_of(&d, frames)).is_some_and(|app| awake || game(app))
+        })
+        .collect()
+}
+
 /// The notch strip of the display at `d` (0 without one)
 fn notch_of(d: &CGRect, screens: &[(CGRect, CGRect, f64)]) -> f64 {
     screens.iter().find(|(f, _, _)| (f.origin.x - d.origin.x).abs() < 1.0 && (f.origin.y - d.origin.y).abs() < 1.0).map_or(0.0, |s| s.2)
@@ -453,7 +591,8 @@ pub fn on_space_change(f: impl Fn() + 'static) {
 pub fn fullscreen_app_in_front() -> bool {
     let shown = displays();
     let screens = visible_frames();
-    app_window_frames().iter().any(|w| shown.iter().any(|d| fullscreen_frame(w, d, notch_of(d, &screens))))
+    let windows = app_windows();
+    shown.iter().any(|d| fullscreen_app(&windows, d, notch_of(d, &screens)))
 }
 
 /// Per display (physical px and scale, as Tauri reports them): is a
@@ -461,10 +600,10 @@ pub fn fullscreen_app_in_front() -> bool {
 /// ones included, and would show through the strip beside the notch, so the
 /// host hides it there (set_visible).
 pub fn fullscreen_on(screens: &[(i32, i32, u32, u32, f64)]) -> Vec<bool> {
-    fullscreen_on_by(screens, &app_window_frames(), &visible_frames())
+    fullscreen_on_by(screens, &app_windows(), &visible_frames())
 }
 
-fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect], frames: &[(CGRect, CGRect, f64)]) -> Vec<bool> {
+fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[(i32, CGRect)], frames: &[(CGRect, CGRect, f64)]) -> Vec<bool> {
     screens
         .iter()
         .map(|&(x, y, w, h, scale)| {
@@ -474,7 +613,7 @@ fn fullscreen_on_by(screens: &[(i32, i32, u32, u32, f64)], windows: &[CGRect], f
                 size: CGSize { width: w as f64 / s, height: h as f64 / s },
             };
             let notch = notch_of(&d, frames);
-            windows.iter().any(|w| fullscreen_frame(w, &d, notch))
+            fullscreen_app(windows, &d, notch)
         })
         .collect()
 }
@@ -622,6 +761,69 @@ fn visible_frames_here() -> Vec<(CGRect, CGRect, f64)> {
         }
     }
     out
+}
+
+/// Is the menu bar on screen on display `d` now, and the Dock? Each is a
+/// window at its own level; in an app's full screen, or tucked away, it's gone.
+fn bars_on(d: &CGRect) -> (bool, bool) {
+    let (menu_level, dock_level) = unsafe { (CGWindowLevelForKey(MENU_LEVEL_KEY) as f64, CGWindowLevelForKey(DOCK_LEVEL_KEY) as f64) };
+    let (mut menu, mut dock) = (false, false);
+    unsafe {
+        let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
+        if list.is_null() {
+            return (true, true); // not known: as NSScreen says
+        }
+        for i in 0..CFArrayGetCount(list) {
+            let info = CFArrayGetValueAtIndex(list, i);
+            let Some(layer) = info_number(info, kCGWindowLayer, CF_NUMBER_SINT64) else { continue };
+            if layer != menu_level && layer != dock_level {
+                continue;
+            }
+            let bounds = CFDictionaryGetValue(info, kCGWindowBounds);
+            let mut r = CGRect::default();
+            if bounds.is_null() || !CGRectMakeWithDictionaryRepresentation(bounds, &mut r) {
+                continue;
+            }
+            // on this display: its middle is
+            let (mx, my) = (r.origin.x + r.size.width / 2.0, r.origin.y + r.size.height / 2.0);
+            if mx < d.origin.x || mx >= d.origin.x + d.size.width || my < d.origin.y || my >= d.origin.y + d.size.height {
+                continue;
+            }
+            if layer == menu_level {
+                menu = true;
+            } else {
+                dock = true;
+            }
+        }
+        CFRelease(list);
+    }
+    (menu, dock)
+}
+
+/// A display's area for the edge strips: NSScreen's visible frame, but out to
+/// the screen's edge where the menu bar or Dock isn't on screen (NSScreen
+/// keeps their room in an app's full screen). Under a notch: below it.
+fn area_by(frame: &CGRect, visible: &CGRect, notch: f64, menu: bool, dock: bool) -> CGRect {
+    let top = if menu { visible.origin.y } else { frame.origin.y + notch };
+    let (left, right, bottom) = if dock {
+        (visible.origin.x, visible.origin.x + visible.size.width, visible.origin.y + visible.size.height)
+    } else {
+        (frame.origin.x, frame.origin.x + frame.size.width, frame.origin.y + frame.size.height)
+    };
+    CGRect { origin: CGPoint { x: left, y: top }, size: CGSize { width: right - left, height: bottom - top } }
+}
+
+/// The work area of a display (physical px and scale, as Tauri reports them)
+/// by the menu bar and Dock on screen on it now, in the same units. None
+/// when NSScreen doesn't know the display.
+pub fn work_area_now((x, y, w, h, scale): (i32, i32, u32, u32, f64)) -> Option<(i32, i32, u32, u32)> {
+    let s = if scale > 0.0 { scale } else { 1.0 };
+    let d = CGRect { origin: CGPoint { x: x as f64 / s, y: y as f64 / s }, size: CGSize { width: w as f64 / s, height: h as f64 / s } };
+    let same = |f: &CGRect| (f.origin.x - d.origin.x).abs() < 1.0 && (f.origin.y - d.origin.y).abs() < 1.0 && (f.size.width - d.size.width).abs() < 1.0 && (f.size.height - d.size.height).abs() < 1.0;
+    let (frame, visible, notch) = visible_frames().into_iter().find(|(f, _, _)| same(f))?;
+    let (menu, dock) = bars_on(&frame);
+    let a = area_by(&frame, &visible, notch, menu, dock);
+    Some(((a.origin.x * s).round() as i32, (a.origin.y * s).round() as i32, (a.size.width * s).round() as u32, (a.size.height * s).round() as u32))
 }
 
 /// Per display (physical px and scale, as Tauri reports them): do other
@@ -894,20 +1096,20 @@ mod tests {
     #[test]
     fn fullscreen_under_the_notch() {
         let app = rect(0.0, 38.0, 1920.0, 1205.0); // as measured on a real one
-        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[app], &frames()), vec![true, false]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[(1, app)], &frames()), vec![true, false]);
     }
 
     #[test]
     fn fullscreen_without_a_notch() {
         let app = rect(-2560.0, 0.0, 2560.0, 1440.0);
-        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[app], &frames()), vec![false, true]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[(1, app)], &frames()), vec![false, true]);
     }
 
     #[test]
     fn a_zoomed_window_without_a_notch_is_not_fullscreen() {
         // Option + green button with the Dock hidden: under the 25 pt menu bar, down to the bottom
         let zoomed = rect(-2560.0, 25.0, 2560.0, 1415.0);
-        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[zoomed], &frames()), vec![false, false]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN, LEFT], &[(1, zoomed)], &frames()), vec![false, false]);
     }
 
     #[test]
@@ -915,7 +1117,89 @@ mod tests {
         let half = rect(0.0, 38.0, 960.0, 1205.0); // tiled left half
         let above_dock = rect(0.0, 38.0, 1920.0, 1100.0); // zoomed, Dock showing
         let small = rect(200.0, 200.0, 800.0, 600.0);
-        assert_eq!(fullscreen_on_by(&[BUILT_IN], &[half, above_dock, small], &frames()), vec![false]);
+        assert_eq!(fullscreen_on_by(&[BUILT_IN], &[(1, half), (1, above_dock), (2, small)], &frames()), vec![false]);
+    }
+
+    // A 2560 x 1440 display without a notch, 1x
+    const DESK: (i32, i32, u32, u32, f64) = (0, 0, 2560, 1440, 1.0);
+
+    #[test]
+    fn a_browser_in_full_screen_is_several_windows() {
+        let no_notch = [(rect(0.0, 0.0, 2560.0, 1440.0), rect(0.0, 30.0, 2560.0, 1410.0), 0.0)];
+        // Chrome on macOS 26, as measured: tab strip, toolbar, page (and one more over the top)
+        let chrome = [(7, rect(0.0, 0.0, 2560.0, 41.0)), (7, rect(0.0, 41.0, 2560.0, 81.0)), (7, rect(0.0, 0.0, 2560.0, 158.0)), (7, rect(0.0, 122.0, 2560.0, 1318.0))];
+        assert_eq!(fullscreen_on_by(&[DESK], &chrome, &no_notch), vec![true]);
+        // the page alone starts too low; so does a zoomed window under the menu bar
+        assert_eq!(fullscreen_on_by(&[DESK], &chrome[3..], &no_notch), vec![false]);
+        // two apps' windows that happen to stack are not one app in full screen
+        let two = [(7, rect(0.0, 0.0, 2560.0, 122.0)), (8, rect(0.0, 122.0, 2560.0, 1318.0))];
+        assert_eq!(fullscreen_on_by(&[DESK], &two, &no_notch), vec![false]);
+        // a gap between the rows, or rows that stop short of the bottom
+        let gap = [(7, rect(0.0, 0.0, 2560.0, 41.0)), (7, rect(0.0, 122.0, 2560.0, 1318.0))];
+        assert_eq!(fullscreen_on_by(&[DESK], &gap, &no_notch), vec![false]);
+        let short = [(7, rect(0.0, 0.0, 2560.0, 41.0)), (7, rect(0.0, 41.0, 2560.0, 1300.0))];
+        assert_eq!(fullscreen_on_by(&[DESK], &short, &no_notch), vec![false]);
+        // side by side halves stacked the same way are not as wide as the display
+        let halves = [(7, rect(0.0, 0.0, 1280.0, 41.0)), (7, rect(0.0, 41.0, 1280.0, 1399.0))];
+        assert_eq!(fullscreen_on_by(&[DESK], &halves, &no_notch), vec![false]);
+        // under a notch the rows start below it
+        let under = [(7, rect(0.0, 38.0, 1920.0, 41.0)), (7, rect(0.0, 79.0, 1920.0, 1164.0))];
+        assert_eq!(fullscreen_on_by(&[BUILT_IN], &under, &frames()), vec![true]);
+    }
+
+    #[test]
+    fn the_edge_stays_off_a_game_and_a_playing_video_only() {
+        let no_notch = [(rect(0.0, 0.0, 2560.0, 1440.0), rect(0.0, 30.0, 2560.0, 1410.0), 0.0), (rect(-2560.0, 0.0, 2560.0, 1440.0), rect(-2560.0, 25.0, 2560.0, 1415.0), 0.0)];
+        // a browser in full screen on DESK (three rows), an ordinary window on LEFT
+        let browser = [(7, rect(0.0, 0.0, 2560.0, 41.0)), (7, rect(0.0, 41.0, 2560.0, 81.0)), (7, rect(0.0, 122.0, 2560.0, 1318.0)), (9, rect(-2000.0, 200.0, 800.0, 600.0))];
+        let no_game = |_| false;
+        // working in it: not busy; a video playing: busy, on its own display only
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser, &no_notch, false, no_game), vec![false, false]);
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser, &no_notch, true, no_game), vec![true, false]);
+        // a game is busy whatever the display's state
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser, &no_notch, false, |app| app == 7), vec![true, false]);
+        // nothing in full screen: a video in a window doesn't make a display busy
+        assert_eq!(busy_on_by(&[DESK, LEFT], &browser[3..], &no_notch, true, no_game), vec![false, false]);
+
+        assert!(keeps_display_awake("NoDisplaySleepAssertion"), "Chrome's video wake lock, as measured");
+        assert!(keeps_display_awake("PreventUserIdleDisplaySleep"));
+        assert!(!keeps_display_awake("PreventUserIdleSystemSleep"), "the computer kept awake, not the display");
+        assert!(!keeps_display_awake("InternalPreventDisplaySleep"), "powerd's own, after any input");
+
+        assert!(game_category("public.app-category.games"));
+        assert!(game_category("public.app-category.action-games"));
+        assert!(!game_category("public.app-category.productivity"));
+        let program = std::path::Path::new("/Applications/Steam/steamapps/common/Game/Game.app/Contents/MacOS/Game");
+        assert_eq!(bundle_of(program), Some(std::path::Path::new("/Applications/Steam/steamapps/common/Game/Game.app")));
+        assert_eq!(bundle_of(std::path::Path::new("/usr/bin/true")), None);
+    }
+
+    #[test]
+    fn the_strips_area_follows_the_menu_bar_and_dock_on_screen() {
+        let frame = rect(0.0, 0.0, 2560.0, 1440.0);
+        // a 30 pt menu bar and a 70 pt Dock at the bottom
+        let visible = rect(0.0, 30.0, 2560.0, 1340.0);
+        let same = |a: CGRect, b: CGRect| a.origin.x == b.origin.x && a.origin.y == b.origin.y && a.size.width == b.size.width && a.size.height == b.size.height;
+        assert!(same(area_by(&frame, &visible, 0.0, true, true), visible), "both on screen: as NSScreen says");
+        assert!(same(area_by(&frame, &visible, 0.0, false, false), frame), "an app's full screen: out to the screen's edges");
+        assert!(same(area_by(&frame, &visible, 0.0, false, true), rect(0.0, 0.0, 2560.0, 1370.0)), "no menu bar: up to the top");
+        assert!(same(area_by(&frame, &visible, 0.0, true, false), rect(0.0, 30.0, 2560.0, 1410.0)), "no Dock: down to the bottom");
+        // a Dock on the left
+        let left = rect(70.0, 30.0, 2490.0, 1410.0);
+        assert!(same(area_by(&frame, &left, 0.0, true, false), rect(0.0, 30.0, 2560.0, 1410.0)));
+        // under a notch the top stays below it
+        let notched = rect(0.0, 0.0, 1920.0, 1243.0);
+        assert!(same(area_by(&notched, &rect(0.0, 38.0, 1920.0, 1125.0), 38.0, false, false), rect(0.0, 38.0, 1920.0, 1205.0)));
+    }
+
+    #[test]
+    fn the_pointers_own_window_covers_nothing() {
+        let pointer = 2147483630.0; // kCGCursorWindowLevel, as measured
+        assert!(can_cover(0.0, pointer), "an app's window");
+        assert!(can_cover(24.0, pointer), "the menu bar");
+        assert!(can_cover(101.0, pointer), "a menu");
+        assert!(!can_cover(-2147483623.0, pointer), "the desktop's own");
+        assert!(!can_cover(pointer, pointer), "the pointer's window under a resting cursor");
     }
 
     #[test]
@@ -942,12 +1226,50 @@ mod tests {
         println!("on_battery (incl. Low Power Mode): {}", on_battery());
         println!("low_power_mode: {}", low_power_mode());
         println!("fullscreen_app_in_front: {}", fullscreen_app_in_front());
+        println!("display kept awake by another app: {:?}", display_kept_awake());
+        for d in displays() {
+            let app = fullscreen_pid(&app_windows(), &d, notch_of(&d, &visible_frames_here()));
+            println!("display {:?}: in full screen {app:?}, a game {:?}", (d.origin.x, d.origin.y), app.map(is_game));
+        }
+        for d in displays() {
+            println!("display {:?}: menu bar and Dock on screen {:?}", (d.origin.x, d.origin.y, d.size.width, d.size.height), bars_on(&d));
+            // (1x displays: points are px)
+            println!("  the edge's area {:?}", work_area_now((d.origin.x as i32, d.origin.y as i32, d.size.width as u32, d.size.height as u32, 1.0)));
+        }
         println!("accessibility_trusted: {}", accessibility_trusted(false));
         // visible_frames() would wait for the main thread, which cargo test
         // doesn't run a loop on; read directly (fine for a one-off check)
         for (f, v, notch) in visible_frames_here() {
             println!("display {:?} visible {:?} notch {notch}", (f.origin.x, f.origin.y, f.size.width, f.size.height), (v.origin.x, v.origin.y, v.size.width, v.size.height));
         }
+    }
+
+    /// Rest the cursor on the bare desktop, then: `cargo test live_rest -- --ignored --nocapture`.
+    /// Three seconds under the cursor: the desktop must stay under it.
+    #[test]
+    #[ignore]
+    fn live_rest() {
+        #[link(name = "CoreGraphics", kind = "framework")]
+        unsafe extern "C" {
+            fn CGEventCreate(source: *const c_void) -> *const c_void;
+            fn CGEventGetLocation(event: *const c_void) -> CGPoint;
+        }
+        let mut lost = 0;
+        for i in 0..100 {
+            let at = unsafe {
+                let e = CGEventCreate(std::ptr::null());
+                let at = CGEventGetLocation(e);
+                CFRelease(e);
+                at
+            };
+            let cover = covering_app_at(at.x, at.y);
+            if i % 10 == 0 || cover.is_some() {
+                println!("{:.2} s at {:?}: {}", i as f64 * 0.03, (at.x, at.y), cover.as_deref().map_or("the desktop".to_string(), |app| format!("a window of {app:?}")));
+            }
+            lost += cover.is_some() as u32;
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        assert_eq!(lost, 0, "the desktop was lost under a resting cursor");
     }
 }
 
@@ -1003,11 +1325,19 @@ pub fn covering_app_at(x: f64, y: f64) -> Option<String> {
     cover_at(x, y, true)
 }
 
+/// Can a window at this level cover the desktop? Not the pointer's own:
+/// macOS 26 puts one under a cursor that has rested half a second, and a
+/// hover corner let go while the cursor still rested in it.
+fn can_cover(layer: f64, pointer: f64) -> bool {
+    layer >= 0.0 && layer < pointer
+}
+
 /// desktop_at's body: Some (with the owner's name when `name`) when another
 /// app's window is over the point
 fn cover_at(x: f64, y: f64, name: bool) -> Option<String> {
     let me = std::process::id() as f64;
     let shown = displays();
+    let pointer = unsafe { CGWindowLevelForKey(CURSOR_LEVEL_KEY) } as f64;
     unsafe {
         let list = CGWindowListCopyWindowInfo(ON_SCREEN_ONLY | EXCLUDE_DESKTOP, 0);
         if list.is_null() {
@@ -1017,7 +1347,7 @@ fn cover_at(x: f64, y: f64, name: bool) -> Option<String> {
         for i in 0..CFArrayGetCount(list) {
             let info = CFArrayGetValueAtIndex(list, i);
             let Some(layer) = info_number(info, kCGWindowLayer, CF_NUMBER_SINT64) else { continue };
-            if layer < 0.0 || info_number(info, kCGWindowOwnerPID, CF_NUMBER_SINT64) == Some(me) {
+            if !can_cover(layer, pointer) || info_number(info, kCGWindowOwnerPID, CF_NUMBER_SINT64) == Some(me) {
                 continue;
             }
             if info_number(info, kCGWindowAlpha, CF_NUMBER_FLOAT64).unwrap_or(1.0) < 0.1 {

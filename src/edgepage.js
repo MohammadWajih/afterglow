@@ -1,5 +1,6 @@
 // Settings → edge (edge.rs set_edge, try_edge): on or off, the four looks as
-// live previews (three jobs' and two apps' segments in each), side, strength, what it shows (all or jobs), and the tray icon's colour. Saved as you
+// live previews (three jobs' and two apps' segments in each), side, strength, what it shows (all or jobs), on a Mac whether it shows
+// over apps in full screen, and the tray icon's colour. Saved as you
 // click. The previews only draw while this page is open and in front.
 
 import { edgeLights } from "./wallpapers/edgelight.js";
@@ -7,7 +8,7 @@ import { attempt } from "./powerpage.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
-const DEFAULTS = { on: false, look: "thread", side: "bottom", strength: "soft", show: "all", tray: false };
+const DEFAULTS = { on: false, look: "thread", side: "bottom", strength: "soft", show: "all", tray: false, fullscreen: false };
 // sample apps (WhatsApp's and Slack's own colours, apps.rs)
 const SAMPLE = [
   { source: "whatsapp", colour: [37, 211, 102] },
@@ -32,6 +33,8 @@ export function startEdge({ invoke }) {
   let changedAt = -Infinity;
   const previews = $$(".edge-look", page).map((b) => ({ look: b.dataset.v, lights: edgeLights($("canvas", b), { scale: 0.6 }) }));
   if (/Mac/.test(navigator.userAgent)) $("#edge-tray-label").textContent = "colour the menu bar icon too";
+  // (Windows says itself when you're busy in full screen: nothing to choose there)
+  $("#edge-fullscreen-part").hidden = !/Mac/.test(navigator.userAgent);
 
   function paint() {
     // the status line: on or off, and one button
@@ -51,6 +54,7 @@ export function startEdge({ invoke }) {
         : "Every app with something waiting, and every job, lights the edge.";
     $('[data-set="show"][data-v="jobs"]', page).disabled = toPet && cfg.show !== "jobs";
     $("#edge-tray").checked = cfg.tray;
+    $("#edge-fullscreen").checked = cfg.fullscreen;
     for (const b of $$("[data-set]", page)) b.setAttribute("aria-pressed", String(cfg[b.dataset.set] === b.dataset.v));
     $("#edge-choices").classList.toggle("off", !cfg.on);
     // what the edge would show: apps unless it's jobs only, jobs unless they go to the pet
@@ -68,6 +72,7 @@ export function startEdge({ invoke }) {
   }
   $("#edge-act").addEventListener("click", () => change({ on: !cfg.on }));
   $("#edge-tray").addEventListener("change", (e) => change({ tray: e.target.checked }));
+  $("#edge-fullscreen").addEventListener("change", (e) => change({ fullscreen: e.target.checked }));
   page.addEventListener("click", (e) => {
     const b = e.target.closest("[data-set]");
     if (!b) return;

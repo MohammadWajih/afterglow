@@ -608,9 +608,20 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
 
 /// Something keeps the screensaver from starting now (None: nothing does)
 fn held(app: &AppHandle) -> Option<&'static str> {
+    // macOS, by choice (the edge's `fullscreen`): full screen is how you work,
+    // and only a game holds it back there (a video or a call is seen to below)
+    #[cfg(target_os = "macos")]
+    if app.state::<crate::host::Host>().settings.lock().unwrap().edge.fullscreen {
+        return crate::platform::game_in_full_screen().then_some("a game is in full screen").or_else(|| held_otherwise(app));
+    }
     if crate::platform::fullscreen_app_in_front() {
         return Some("an app is fullscreen");
     }
+    held_otherwise(app)
+}
+
+/// `held`, apart from an app in full screen
+fn held_otherwise(app: &AppHandle) -> Option<&'static str> {
     if crate::platform::mic_or_camera_in_use() {
         return Some("the microphone or camera is in use");
     }

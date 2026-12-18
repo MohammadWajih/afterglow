@@ -9,7 +9,8 @@
 // a covered monitor, gone LINGER after nothing does (and with the last one,
 // the native strips' thread).
 // Never shown over a fullscreen app (a game, exclusive fullscreen, a
-// presentation: platform::fullscreen_app_in_front), while paused from the tray, during Do
+// presentation: platform::fullscreen_app_in_front; on a Mac `fullscreen`
+// lets it show over one that isn't a game or playing a video), while paused from the tray, during Do
 // Not Disturb (when the user wants that quiet), while AfterGlow is quiet
 // (hover.rs) or while OLED care rests the screen.
 //
@@ -72,11 +73,14 @@ pub struct Edge {
     pub show: String,
     /// The tray icon takes the colour of what's waiting
     pub tray: bool,
+    /// macOS: also over an app in full screen, unless it's a game or a video
+    /// plays (platform::busy_on); the screensaver starts over one too
+    pub fullscreen: bool,
 }
 
 impl Default for Edge {
     fn default() -> Self {
-        Edge { on: false, look: "thread".into(), side: "bottom".into(), strength: "soft".into(), show: "all".into(), tray: false }
+        Edge { on: false, look: "thread".into(), side: "bottom".into(), strength: "soft".into(), show: "all".into(), tray: false, fullscreen: false }
     }
 }
 
@@ -284,6 +288,34 @@ pub fn clear(app: &AppHandle) {
     nudge(app);
 }
 
+/// A monitor's work area. On macOS by the menu bar and Dock that are on
+/// screen on it now (platform::work_area_now): Tauri's is NSScreen's visible
+/// frame, which keeps their room where neither shows.
+fn work_area(m: &tauri::Monitor) -> Rect {
+    let (x, y, w, h) = work_area_of(m);
+    Rect { x, y, w, h }
+}
+
+/// `work_area` as x, y, width, height (physical px): the desk pet stands in it too
+pub(crate) fn work_area_of(m: &tauri::Monitor) -> (i32, i32, u32, u32) {
+    #[cfg(target_os = "macos")]
+    if let Some(area) = platform::work_area_now((m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())) {
+        return area;
+    }
+    let a = m.work_area();
+    (a.position.x, a.position.y, a.size.width, a.size.height)
+}
+
+/// Is something in full screen on this monitor that the edge, and the desk
+/// pet above the windows, stay off? Any app in full screen; with the edge's
+/// `fullscreen` choice (macOS) only a game or a playing video.
+pub(crate) fn off_in_full_screen(app: &AppHandle, m: &tauri::Monitor) -> bool {
+    if !app.state::<Host>().settings.lock().unwrap().edge.fullscreen {
+        return platform::fullscreen_app_in_front();
+    }
+    platform::busy_on(&[(m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())]).first().copied().unwrap_or(true)
+}
+
 fn tick(app: &AppHandle) {
     let edges = app.state::<Edges>();
     let (cfg, quiet_dnd) = {
@@ -316,21 +348,23 @@ fn tick(app: &AppHandle) {
     }
     let allowed = (cfg.on || trying)
         && !items.is_empty()
-        && !platform::fullscreen_app_in_front()
         // (nor over the lock screen, an app on the ordinary desktop on Windows 11)
         && !platform::session_locked()
         && (trying || !(app.state::<Host>().user_paused.load(std::sync::atomic::Ordering::Relaxed) || host::resting_now(app) || (quiet_dnd && platform::do_not_disturb())));
 
     // where the strips go, and on which monitors they're wanted
     let mut wanted: Vec<(Rect, f64, bool)> = Vec::new();
+    let mut busy = false;
     if cfg.on || trying {
         let monitors = app.available_monitors().unwrap_or_default();
         let full: Vec<(i32, i32, u32, u32, f64)> = monitors.iter().map(|m| (m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())).collect();
         let hidden = if allowed && !trying { platform::covered(&full) } else { vec![trying && allowed; full.len()] };
-        for (m, show) in monitors.iter().zip(hidden) {
-            let a = m.work_area();
-            let area = Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height };
-            wanted.push((strip_of(area, m.scale_factor(), &cfg.side), m.scale_factor(), show));
+        // not with an app in full screen; by choice (macOS) only where it's a game or a video
+        let off = if cfg.fullscreen { platform::busy_on(&full) } else { vec![platform::fullscreen_app_in_front(); full.len()] };
+        busy = off.iter().any(|&b| b);
+        for ((m, show), off) in monitors.iter().zip(hidden).zip(off) {
+            let show = show && !off;
+            wanted.push((strip_of(work_area(m), m.scale_factor(), &cfg.side), m.scale_factor(), show));
         }
     }
 
@@ -371,7 +405,7 @@ fn tick(app: &AppHandle) {
     };
     #[cfg(any(windows, target_os = "macos"))]
     {
-        let fullscreen = (!make.is_empty() || !turn.is_empty()) && platform::fullscreen_app_in_front();
+        let fullscreen = (!make.is_empty() || !turn.is_empty()) && busy;
         native_strips(app, make, close, turn, fullscreen, &strips, &items, &cfg);
     }
     // other systems have no strips
@@ -545,6 +579,8 @@ mod tests {
     fn unknown_choices_go_back_to_the_default() {
         let e = Edge { look: "lasers".into(), side: "".into(), strength: "clear".into(), ..Edge::default() }.tidy();
         assert_eq!((e.look.as_str(), e.side.as_str(), e.strength.as_str()), ("thread", "bottom", "clear"));
+        // settings saved before `fullscreen`: off, as the edge always was
+        assert!(!serde_json::from_str::<Edge>(r#"{"on":true,"side":"left"}"#).unwrap().fullscreen);
         let e = Edge { show: "everything".into(), ..Edge::default() }.tidy();
         assert_eq!(e.show, "all");
     }

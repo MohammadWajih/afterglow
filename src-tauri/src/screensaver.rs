@@ -79,6 +79,11 @@ pub struct Prefs {
     /// OLED care: the clock and the list wander round where they were put.
     /// (Not in the file yet: as OLED care is under performance; settings.rs)
     pub oled: Option<bool>,
+    /// macOS: start over an app in full screen too (full screen is how many
+    /// people work on a Mac); a game in full screen still holds it back, a
+    /// video or a call through the checks that follow. Windows decides this
+    /// itself (fullscreen_app_in_front: busy, a game, a presentation).
+    pub over_fullscreen: bool,
 }
 
 impl Default for Prefs {
@@ -109,6 +114,7 @@ impl Default for Prefs {
             then_after: 30,
             ends: "any".into(),
             oled: None,
+            over_fullscreen: true,
         }
     }
 }
@@ -608,10 +614,10 @@ pub fn forward(app: &AppHandle, event: &str, value: &serde_json::Value) {
 
 /// Something keeps the screensaver from starting now (None: nothing does)
 fn held(app: &AppHandle) -> Option<&'static str> {
-    // macOS, by choice (the edge's `fullscreen`): full screen is how you work,
-    // and only a game holds it back there (a video or a call is seen to below)
+    // macOS, by choice (over_fullscreen): full screen is how you work, and
+    // only a game holds it back there (a video or a call is seen to below)
     #[cfg(target_os = "macos")]
-    if app.state::<crate::host::Host>().settings.lock().unwrap().edge.fullscreen {
+    if prefs(app).over_fullscreen {
         return crate::platform::game_in_full_screen().then_some("a game is in full screen").or_else(|| held_otherwise(app));
     }
     if crate::platform::fullscreen_app_in_front() {

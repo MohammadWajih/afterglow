@@ -74,7 +74,7 @@ pub struct Edge {
     /// The tray icon takes the colour of what's waiting
     pub tray: bool,
     /// macOS: also over an app in full screen, unless it's a game or a video
-    /// plays (platform::busy_on); the screensaver starts over one too
+    /// plays (platform::busy_on)
     pub fullscreen: bool,
 }
 

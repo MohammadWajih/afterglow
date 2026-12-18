@@ -29,7 +29,7 @@ export const DEFAULTS = {
   on: false, after: 10, lock: true, lock_after: 0,
   show: "same", wallpaper: "", turns: [], turn_minutes: 5, options: {}, brightness: "full", monitors: "all",
   clock: "on", clock_at: "centre", clock_style: "heywajih", clock_size: "large", clock_fill: "gradient", clock_hours: "auto", clock_colour: "wallpaper", clock_date: true,
-  waiting: "both", list_at: "top-left", then: "sleep", then_after: 30, ends: "any", oled: false,
+  waiting: "both", list_at: "top-left", then: "sleep", then_after: 30, ends: "any", oled: false, over_fullscreen: true,
 };
 
 // the cursor is hidden while a screensaver runs: what it does to a wallpaper has no place here
@@ -244,7 +244,11 @@ export function startScreensaver({ invoke, pics, settings, query }) {
     return `<p class="sv-foot">While this is on, AfterGlow is the screensaver in Windows' own settings too. Turning it off puts back what you had. ${open("open Windows' settings")}</p>`;
   };
   const PANEL = {
-    away: () => row("start after", seg("after", [[1, "1"], [5, "5"], [10, "10"], [15, "15"], [30, "30"], [60, "60 min"]], "start after")) + foot(),
+    away: (p) =>
+      row("start after", seg("after", [[1, "1"], [5, "5"], [10, "10"], [15, "15"], [30, "30"], [60, "60 min"]], "start after")) +
+      // (Windows says itself when you're busy in full screen: nothing to choose there)
+      (st.system === "mac" ? row("full screen", `<label><input type="checkbox" name="over_fullscreen" ${p.over_fullscreen ? "checked" : ""} /> start over an app in full screen too <span class="dim">not over a game, or while a video plays</span></label>`) : "") +
+      foot(),
     saver: (p) =>
       row("wallpaper", `<div class="sv-now">${pic(previewWall(p, desktop()))}<b>${wallWords()}</b><button type="button" data-pick="wall" data-cmd="wallpaper">change</button></div>`) +
       row("clock", `<div class="sv-now">${clockOn() ? `<span class="sv-art">${art(p.clock_style, 46, 22)}</span>` : `<span class="sv-none"></span>`}<b>${clockOn() ? p.clock_style : "none"}</b><button type="button" data-pick="clock" data-cmd="clock">change</button></div>`) +
@@ -715,6 +719,7 @@ export function startScreensaver({ invoke, pics, settings, query }) {
       const [a, b] = name === "lights" ? [checked, names()] : [lights(), checked];
       change({ waiting: a && b ? "both" : a ? "lanterns" : b ? "list" : "none" });
     } else if (name === "oled") change({ oled: checked });
+    else if (name === "over_fullscreen") change({ over_fullscreen: checked });
     else if (d.optColour) setOpt(d.optColour, value.slice(1));
     else if ("mine" in d) change({ clock_colour: value });
   });

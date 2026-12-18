@@ -292,12 +292,28 @@ pub fn clear(app: &AppHandle) {
 /// screen on it now (platform::work_area_now): Tauri's is NSScreen's visible
 /// frame, which keeps their room where neither shows.
 fn work_area(m: &tauri::Monitor) -> Rect {
+    let (x, y, w, h) = work_area_of(m);
+    Rect { x, y, w, h }
+}
+
+/// `work_area` as x, y, width, height (physical px): the desk pet stands in it too
+pub(crate) fn work_area_of(m: &tauri::Monitor) -> (i32, i32, u32, u32) {
     #[cfg(target_os = "macos")]
-    if let Some((x, y, w, h)) = platform::work_area_now((m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())) {
-        return Rect { x, y, w, h };
+    if let Some(area) = platform::work_area_now((m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())) {
+        return area;
     }
     let a = m.work_area();
-    Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height }
+    (a.position.x, a.position.y, a.size.width, a.size.height)
+}
+
+/// Is something in full screen on this monitor that the edge, and the desk
+/// pet above the windows, stay off? Any app in full screen; with the edge's
+/// `fullscreen` choice (macOS) only a game or a playing video.
+pub(crate) fn off_in_full_screen(app: &AppHandle, m: &tauri::Monitor) -> bool {
+    if !app.state::<Host>().settings.lock().unwrap().edge.fullscreen {
+        return platform::fullscreen_app_in_front();
+    }
+    platform::busy_on(&[(m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor())]).first().copied().unwrap_or(true)
 }
 
 fn tick(app: &AppHandle) {

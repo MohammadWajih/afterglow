@@ -10,7 +10,7 @@
 //
 // Only when the pet is how jobs tell you (Settings → jobs: desk pet, or
 // both; jobs::tells), and never over the lock screen, a screensaver or a
-// fullscreen app, while AfterGlow is
+// fullscreen app (as the edge: edge::off_in_full_screen), while AfterGlow is
 // paused by hand or quiet, in Do Not Disturb (with its switch on), while
 // OLED care rests the screen, or while nobody is at the computer: news
 // from meanwhile steps out once you're back. Where the desktop shows in
@@ -63,7 +63,7 @@ fn allowed(app: &AppHandle) -> bool {
         // stood over it and took the clicks and keys meant for it
         && !crate::platform::session_locked()
         && !crate::platform::system_saver_running()
-        && !crate::platform::fullscreen_app_in_front()
+        && !off_in_full_screen(app)
         && !host.user_paused.load(std::sync::atomic::Ordering::Relaxed)
         && !crate::host::resting_now(app)
         && !(quiet_dnd && crate::platform::do_not_disturb())
@@ -71,24 +71,38 @@ fn allowed(app: &AppHandle) -> bool {
         && crate::platform::idle_seconds() < crate::signals::away_secs()
 }
 
+/// The monitor the cursor is on (the first, when it's on none)
+#[cfg(any(windows, target_os = "macos"))]
+fn monitor_now(app: &AppHandle) -> Option<tauri::Monitor> {
+    let monitors = app.available_monitors().unwrap_or_default();
+    let cursor = crate::host::cursor_now(app);
+    let under = |m: &&tauri::Monitor| cursor.is_some_and(|c| crate::host::cursor_in(c, m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor()).is_some());
+    monitors.iter().find(under).or(monitors.first()).cloned()
+}
+
+/// Is something in full screen where it would stand that keeps it in? The
+/// edge's rule, for the monitor the cursor is on.
+#[cfg(any(windows, target_os = "macos"))]
+fn off_in_full_screen(app: &AppHandle) -> bool {
+    monitor_now(app).is_none_or(|m| crate::edge::off_in_full_screen(app, &m))
+}
+
 /// Where it would stand: the work area (no taskbar) of the monitor the
 /// cursor is on, its scale, and whether windows hide the desktop where the
 /// pet stands in `corner`
 #[cfg(any(windows, target_os = "macos"))]
 fn stage(app: &AppHandle, corner: &str) -> Option<(afterglow_native::petpop::Rect, bool)> {
-    let monitors = app.available_monitors().unwrap_or_default();
-    let cursor = crate::host::cursor_now(app);
-    let under = |m: &&tauri::Monitor| cursor.is_some_and(|c| crate::host::cursor_in(c, m.position().x, m.position().y, m.size().width, m.size().height, m.scale_factor()).is_some());
-    let monitor = monitors.iter().find(under).or(monitors.first())?;
-    let a = monitor.work_area();
+    let monitor = monitor_now(app)?;
+    // (as the edge's strips: by the menu bar and Dock on screen now)
+    let (ax, ay, aw, ah) = crate::edge::work_area_of(&monitor);
     let scale = monitor.scale_factor();
-    let (x0, y0, w, h) = (a.position.x as f64, a.position.y as f64, a.size.width as f64, a.size.height as f64);
+    let (x0, y0, w, h) = (ax as f64, ay as f64, aw as f64, ah as f64);
     let x = if corner.ends_with("-right") { x0 + w - STANDS.0 * scale } else { x0 + STANDS.0 * scale };
     let y = if corner.starts_with("bottom") { y0 + h - STANDS.1 * scale } else { y0 + STANDS.1 * scale };
     // (desktop_at counts in the cursor's units: points on a Mac)
     let unit = if cfg!(target_os = "macos") { scale } else { 1.0 };
     let hidden = !crate::platform::desktop_at(x / unit, y / unit);
-    Some((afterglow_native::petpop::Rect { x: a.position.x, y: a.position.y, w: a.size.width, h: a.size.height, scale: scale as f32 }, hidden))
+    Some((afterglow_native::petpop::Rect { x: ax, y: ay, w: aw, h: ah, scale: scale as f32 }, hidden))
 }
 
 /// A Mac's window is on every Space. Swiped to an app's full screen, where
@@ -106,7 +120,7 @@ pub fn start(app: &AppHandle) {
             for wait in [0, 350] {
                 std::thread::sleep(Duration::from_millis(wait));
                 let pops = app.state::<Pops>();
-                if crate::platform::fullscreen_app_in_front() && pops.out.lock().unwrap().take().is_some() {
+                if off_in_full_screen(&app) && pops.out.lock().unwrap().take().is_some() {
                     if let Some(w) = pops.window.lock().unwrap().as_ref() {
                         w.vanish();
                     }

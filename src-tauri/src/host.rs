@@ -67,8 +67,9 @@ pub struct Host {
     /// Paused from the tray menu (not saved: AfterGlow always starts running)
     pub user_paused: AtomicBool,
     /// The tray menu is open or just closing (macOS, see menu_tracking)
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     menu_busy: AtomicBool,
-    /// Bumped each time the menu opens or closes, so an old delayed resume is ignored
+    /// Bumped each time the menu opens or closes, so an old delayed "closed" is ignored
     #[cfg(target_os = "macos")]
     menu_turn: AtomicUsize,
     /// What each window was last told (to log changes)
@@ -107,9 +108,9 @@ pub fn start(app: &AppHandle) -> tauri::Result<()> {
 #[cfg(target_os = "macos")]
 static MENU_APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
-/// macOS: hold the wallpapers still while AfterGlow's menu is open and while
-/// it fades out, so drawing them doesn't compete with the menu (opening and
-/// closing it stalled the screen for up to 0.9 s).
+/// macOS: note that AfterGlow's menu is open, and for a moment after while it
+/// fades out (`fullscreen_loop` leaves the window server alone meanwhile). The
+/// wallpapers keep drawing: held still, they froze each time the menu opened.
 /// Called on the main thread when the menu opens (true) and closes (false).
 #[cfg(target_os = "macos")]
 fn menu_tracking(open: bool) {
@@ -118,18 +119,15 @@ fn menu_tracking(open: bool) {
     let turn = host.menu_turn.fetch_add(1, Ordering::SeqCst) + 1;
     if open {
         host.menu_busy.store(true, Ordering::SeqCst);
-        let n = host.screens.lock().unwrap().len();
-        crate::nativewall::paused(vec![true; n]);
         return;
     }
     let app = app.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(900));
         let host = app.state::<Host>();
-        // opened again meanwhile: that menu's own close will resume
+        // opened again meanwhile: that menu's own close will say so
         if host.menu_turn.load(Ordering::SeqCst) == turn {
             host.menu_busy.store(false, Ordering::SeqCst);
-            apply_pause(&app);
         }
     });
 }
@@ -590,11 +588,7 @@ pub fn apply_pause(app: &AppHandle) {
                 last.insert(wall.label.clone(), flags.clone());
             }
         }
-        // the menu's hold isn't in last_paused: you're still watching, so
-        // messages must not count as missed
-        let menu = host.menu_busy.load(Ordering::SeqCst);
-        let told: Vec<bool> = flags.iter().map(|&f| f || menu).collect();
-        crate::nativewall::paused(told);
+        crate::nativewall::paused(flags);
         // every monitor covered by windows or a fullscreen app (not OLED
         // care resting: closed walls would show Windows' own picture there,
         // not its black) long enough: the walls sleep; any of them back: they wake
